@@ -359,6 +359,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     await async_setup_queue_sensors(coordinator, entry, async_add_entities)
     await async_setup_spoolman_sensors(coordinator, entry, async_add_entities)
     await async_setup_u1_sensors(coordinator, entry, async_add_entities)
+    await async_setup_print_exception_sensor(coordinator, entry, async_add_entities)
 
 
 async def _machine_system_info_updater(coordinator):
@@ -976,6 +977,57 @@ def create_u1_filament_sensor_description(extruder_index):
         ],
         icon="mdi:format-color-highlight",
     )
+
+
+def _print_exception_message(sensor):
+    """Return the reason the printer gives for stopping, or an empty string."""
+    exception = sensor.coordinator.data["status"]["print_stats"]["exception"]
+    if not isinstance(exception, dict):
+        return ""
+    return exception.get("message") or ""
+
+
+async def async_setup_print_exception_sensor(coordinator, entry, async_add_entities):
+    """Set up the print exception sensor on printers that report one.
+
+    `print_stats.exception` is not an upstream Klipper field. Snapmaker's firmware
+    reports it and leaves `print_stats.message` empty, so without it a filament
+    runout arrives as a bare "paused" with no reason attached.
+    """
+    try:
+        query = await coordinator.async_fetch_data(
+            METHODS.PRINTER_OBJECTS_QUERY,
+            {OBJ: {"print_stats": ["exception"]}},
+        )
+    except UpdateFailed:
+        _LOGGER.debug(
+            "`print_stats.exception` query failed, don't setup Print Exception sensor"
+        )
+        return
+
+    print_stats = (query.get("status") or {}).get("print_stats") or {}
+
+    # Klipper leaves out a field it does not know, and the object is empty while
+    # nothing is wrong, so the key's presence decides this, not its value.
+    if "exception" not in print_stats:
+        _LOGGER.debug(
+            "`print_stats.exception` is not reported, don't setup Print Exception sensor"
+        )
+        return
+
+    sensors = [
+        MoonrakerSensorDescription(
+            key="print_exception",
+            name="Current Print Exception",
+            value_fn=_print_exception_message,
+            subscriptions=[("print_stats", "exception")],
+            icon="mdi:printer-alert",
+        )
+    ]
+
+    coordinator.load_sensor_data(sensors)
+    await coordinator.async_refresh_new_data()
+    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
 
 
 async def _machine_update_updater(coordinator):

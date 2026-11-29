@@ -28,6 +28,9 @@ Sensors that are added on integration startup.
   * - Current Print Message
     - Message about current print
     - From Moonraker API (print_stats, message)
+  * - Current Print Exception
+    - The reason the printer gives for stopping, empty while nothing is wrong. Only available when the printer reports it, such as a Snapmaker U1.
+    - From Moonraker API (print_stats, exception)
   * - Current Display Message
     - Display Message, sent via SET_DISPLAY_TEXT MSG=<message>
     - From Moonraker API (display_status, message)
