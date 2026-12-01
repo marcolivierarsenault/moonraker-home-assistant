@@ -755,7 +755,7 @@ async def test_calculate_print_progress_multi_plate_secondary_uses_status():
 
 
 async def test_calculate_print_progress_multi_plate_print_stats_plateindex():
-    """plateindex in print_stats should also trigger fallback when > 1."""
+    """Verify plateindex in print_stats triggers fallback when > 1."""
     data = {
         "gcode_start_byte": 100,
         "gcode_end_byte": 1100,
