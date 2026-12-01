@@ -1191,6 +1191,15 @@ def _as_float(value) -> float | None:
         return None
 
 
+def _is_multi_plate_secondary(virtual_sdcard: dict, print_stats: dict) -> bool:
+    """Return True when printing a plate other than plate 1 of a multi-plate file."""
+    plate_index = virtual_sdcard.get("plate_index")
+    if plate_index is None:
+        plate_index = print_stats.get("plateindex")
+    plate_num = _as_int(plate_index)
+    return plate_num is not None and plate_num > 1
+
+
 def calculate_print_progress(data) -> float:
     """Calculate print progress using file-relative progress when available."""
     if not isinstance(data, dict):
@@ -1213,11 +1222,17 @@ def calculate_print_progress(data) -> float:
     gcode_end_byte = data.get("gcode_end_byte")
     filename = print_stats.get("filename")
 
-    if filename:
+    if filename and not _is_multi_plate_secondary(virtual_sdcard, print_stats):
         start = _as_int(gcode_start_byte)
         end = _as_int(gcode_end_byte)
         position = _as_int(file_position)
-        if start is not None and end is not None and position is not None:
+        file_size = _as_int(virtual_sdcard.get("file_size"))
+        if (
+            start is not None
+            and end is not None
+            and position is not None
+            and (file_size is None or file_size <= 0 or end <= file_size)
+        ):
             if end > start and end > 0:
                 if position <= start:
                     return 0.0
