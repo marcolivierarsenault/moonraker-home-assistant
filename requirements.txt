@@ -1,4 +1,4 @@
-pytest-homeassistant==2026.11.2
+pytest-homeassistant==2026.11.3
 moonraker-api==4.1.0
 pre-commit==4.7.0
 sphinx==9.2.0
