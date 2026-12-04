@@ -133,6 +133,8 @@ def test_slot_indices():
     assert qidi_box.slot_indices(["box_extras", "extruder"]) == []
     two_boxes = [*BOX_OBJECTS, "box_stepper slot5", "box_stepper slot4"]
     assert qidi_box.slot_indices(two_boxes) == [0, 1, 2, 3, 4, 5]
+    # slot16 means "fed from outside the Box", never a slot of its own
+    assert qidi_box.slot_indices([*BOX_OBJECTS, "box_stepper slot16"]) == [0, 1, 2, 3]
 
 
 def test_slot_filament_and_attributes():
@@ -187,9 +189,15 @@ def test_old_firmware_codes():
     attributes = qidi_box.slot_attributes(status, 0)
     assert attributes["color"] == "#FF362D"
     assert attributes["vendor"] == "QIDI"
-    assert qidi_box.slot_filament(status, 1) == "Unknown (99)"
+    assert attributes["filament_code"] == 7
+    assert qidi_box.slot_filament(status, 1) is None
+    assert qidi_box.slot_attributes(status, 1)["filament_code"] == 99
     assert qidi_box.slot_filament(status, 2) == "QFA00"
-    assert qidi_box.slot_filament(status, 3) == "Unknown"
+    assert qidi_box.slot_attributes(status, 2)["filament_code"] is None
+    assert qidi_box.slot_filament(status, 3) is None
+    # an empty slot keeps the last spool's code in save_variables: not shown
+    status["box_stepper slot0"]["runout_button"] = 1
+    assert qidi_box.slot_attributes(status, 0)["filament_code"] is None
 
 
 def test_change_state():
@@ -421,3 +429,15 @@ async def test_box_binary_setup_skipped_when_object_list_fails():
 
     coordinator.async_get_printer_objects_list.assert_awaited_once()
     add_entities.assert_not_called()
+
+
+async def test_unrecognised_filament_is_unknown(hass, get_default_api_response):
+    """An unrecognised code gives HA's unknown state, with the code as an attribute."""
+    status = box_status()
+    status["box_extras"]["boxes"][0]["filament_info"][2] = {}
+    status["save_variables"]["variables"]["filament_slot2"] = 99
+    await _setup(hass, get_default_api_response, BOX_OBJECTS, status)
+
+    state = hass.states.get("sensor.mainsail_box_slot_3_filament")
+    assert state.state == "unknown"
+    assert state.attributes["filament_code"] == 99

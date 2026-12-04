@@ -98,11 +98,15 @@ _SLOT_NAME_RE = re.compile(r"^slot(\d+)$")
 
 
 def slot_indices(objects: list[str] | set[str]) -> list[int]:
-    """Return the 0-based Box slots the printer reports, or [] without a Box."""
+    """Return the 0-based Box slots the printer reports, or [] without a Box.
+
+    ``slot16`` is not a Box slot (see ``EXTERNAL_SLOT``), so it never gets one.
+    """
     if "box_extras" not in objects:
         return []
     found = (_SLOT_RE.match(obj) for obj in objects)
-    return sorted(int(match.group(1)) for match in found if match)
+    indices = (int(match.group(1)) for match in found if match)
+    return sorted(index for index in indices if index < EXTERNAL_SLOT)
 
 
 def _section(status: dict[str, Any], key: str) -> dict[str, Any]:
@@ -170,8 +174,11 @@ def slot_is_active(status: dict[str, Any], index: int) -> bool:
     return _variables(status).get(f"slot{index}") == 2
 
 
-def slot_filament(status: dict[str, Any], index: int) -> str:
-    """Return the filament loaded in a slot, ``Empty``, or ``Unknown``."""
+def slot_filament(status: dict[str, Any], index: int) -> str | None:
+    """Return the filament loaded in a slot, ``Empty``, or None when unknown.
+
+    An unrecognised numeric code is in the ``filament_code`` attribute.
+    """
     if slot_is_empty(status, index):
         return "Empty"
     name = _filament_info(status, index).get("filament_str")
@@ -179,22 +186,24 @@ def slot_filament(status: dict[str, Any], index: int) -> str:
         return name
     code = _variables(status).get(f"filament_slot{index}")
     if isinstance(code, int):
-        return FILAMENTS.get(code, f"Unknown ({code})")
+        return FILAMENTS.get(code)
     if code is not None and str(code):
         return str(code)
-    return "Unknown"
+    return None
 
 
 def slot_attributes(status: dict[str, Any], index: int) -> dict[str, Any]:
     """Return a slot's colour, whether it feeds the toolhead, and its filament details.
 
-    ``color`` is None for an empty slot: the printer keeps the last spool's
-    colour, which would otherwise show a spool that is not there.
+    ``color`` and ``filament_code`` are None for an empty slot: the printer
+    keeps the last spool's values, which would otherwise show a spool that is
+    not there. ``filament_code`` is the numeric code older firmware stores.
     """
     variables = _variables(status)
     info = _filament_info(status, index)
     empty = slot_is_empty(status, index)
     vendor = info.get("vendor_str")
+    code = variables.get(f"filament_slot{index}")
     return {
         "color": None
         if empty
@@ -205,6 +214,7 @@ def slot_attributes(status: dict[str, Any], index: int) -> dict[str, Any]:
         if isinstance(vendor, str) and vendor
         else _lookup(VENDORS, variables.get(f"vendor_slot{index}")),
         "filament_type": info.get("filament_type"),
+        "filament_code": code if isinstance(code, int) and not empty else None,
         "min_temp": info.get("min_temp"),
         "max_temp": info.get("max_temp"),
         "runout": empty,

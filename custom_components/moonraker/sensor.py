@@ -64,8 +64,8 @@ class MoonrakerSensorDescription(SensorEntityDescription):
 
 
 @dataclass(frozen=True)
-class U1ExtruderFilamentSensorDescription(MoonrakerSensorDescription):
-    """Class describing U1 filament color sensor, with an additional extra_state_fn."""
+class FilamentSensorDescription(MoonrakerSensorDescription):
+    """Class describing a filament sensor, with an additional extra_state_fn."""
 
     extra_state_fn: Callable = lambda sensor: None
 
@@ -946,9 +946,7 @@ async def async_setup_u1_sensors(coordinator, entry, async_add_entities):
 
     coordinator.load_sensor_data(sensors)
     await coordinator.async_refresh_new_data()
-    async_add_entities(
-        [U1ExtruderFilamentSensor(coordinator, entry, desc) for desc in sensors]
-    )
+    async_add_entities([FilamentSensor(coordinator, entry, desc) for desc in sensors])
 
 
 def create_u1_filament_sensor_description(extruder_index):
@@ -968,7 +966,7 @@ def create_u1_filament_sensor_description(extruder_index):
                 attributes[field.replace("filament_", "")] = value
         return attributes
 
-    return U1ExtruderFilamentSensorDescription(
+    return FilamentSensorDescription(
         key=f"e{extruder_index}_filament_info",
         name=f"E{extruder_index} Filament Info",
         value_fn=_color,
@@ -997,9 +995,7 @@ async def async_setup_qidi_box_sensors(coordinator, entry, async_add_entities):
         sensors += QIDI_BOX_CHANGE_SENSORS
     coordinator.load_sensor_data(sensors)
     await coordinator.async_refresh_new_data()
-    async_add_entities(
-        [U1ExtruderFilamentSensor(coordinator, entry, desc) for desc in sensors]
-    )
+    async_add_entities([FilamentSensor(coordinator, entry, desc) for desc in sensors])
 
 
 def _qidi_box_status(sensor):
@@ -1030,7 +1026,7 @@ def create_qidi_box_slot_sensor_description(slot_index):
         except KeyError:
             return {}
 
-    return U1ExtruderFilamentSensorDescription(
+    return FilamentSensorDescription(
         key=f"box_slot{slot_index}_filament",
         name=f"Box Slot {slot_index + 1} Filament",
         value_fn=lambda sensor: qidi_box.slot_filament(
@@ -1048,7 +1044,7 @@ def create_qidi_box_slot_sensor_description(slot_index):
 
 
 QIDI_BOX_CHANGE_SENSORS = [
-    U1ExtruderFilamentSensorDescription(
+    FilamentSensorDescription(
         key="box_filament_change",
         name="Box Filament Change",
         value_fn=lambda sensor: qidi_box.change_state(
@@ -1065,7 +1061,7 @@ QIDI_BOX_CHANGE_SENSORS = [
         ],
         icon="mdi:swap-horizontal-circle-outline",
     ),
-    U1ExtruderFilamentSensorDescription(
+    FilamentSensorDescription(
         key="box_warnings",
         name="Box Warnings",
         value_fn=lambda sensor: len(
@@ -1193,8 +1189,8 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
         return value
 
 
-class U1ExtruderFilamentSensor(MoonrakerSensor):
-    """U1 Extruder Filament Sensor with extra attributes for filament details."""
+class FilamentSensor(MoonrakerSensor):
+    """Filament sensor with extra attributes for the filament details."""
 
     def __init__(self, coordinator, entry, description):
         """Init."""
