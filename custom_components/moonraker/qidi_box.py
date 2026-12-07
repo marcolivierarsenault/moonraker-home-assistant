@@ -267,7 +267,10 @@ def change_state(status: dict[str, Any]) -> str:
 
 
 def change_attributes(status: dict[str, Any]) -> dict[str, Any]:
-    """Return the slot a change loads, the slot that feeds the toolhead, and the steps."""
+    """Return the slot a change loads, the slot that feeds the toolhead, and the steps.
+
+    ``target_slot`` and ``steps`` are filled only while a change runs.
+    """
     task = _change_task(status)
     running = _change_running(task)
     operation = _section(status, "multi_color_controller").get("operation")
@@ -281,7 +284,7 @@ def change_attributes(status: dict[str, Any]) -> dict[str, Any]:
             for step in queue
             if isinstance(step, str)
         ]
-        if isinstance(queue, list)
+        if running and isinstance(queue, list)
         else [],
     }
 

@@ -1,5 +1,6 @@
 """Binary sensors platform for Moonraker integration."""
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -8,12 +9,13 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from . import qidi_box
 from .const import DOMAIN
 from .entity import BaseMoonrakerEntity
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,9 @@ async def async_setup_qidi_box_binary_sensors(coordinator, entry, async_add_enti
     try:
         object_list = await coordinator.async_get_printer_objects_list()
     except UpdateFailed:
+        _LOGGER.debug(
+            "Printer object list failed, don't set up QIDI Box drying sensors"
+        )
         return
     indices = qidi_box.slot_indices(object_list.get("objects", []))
     sensors = [
@@ -108,7 +113,7 @@ async def async_setup_qidi_box_binary_sensors(coordinator, entry, async_add_enti
 def create_qidi_box_drying_description(box):
     """Create the drying sensor of QIDI Box ``box`` (0-based)."""
     return MoonrakerBinarySensorDescription(
-        key=f"box{box + 1}_drying",
+        key=f"box{box}_drying",
         name=f"Box {box + 1} Drying",
         is_on_fn=lambda sensor: qidi_box.box_is_drying(
             sensor.coordinator.data["status"], box

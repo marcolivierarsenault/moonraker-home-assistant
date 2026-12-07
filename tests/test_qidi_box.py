@@ -222,7 +222,7 @@ def test_change_state():
 
 
 def test_change_attributes():
-    """The target slot shows only while a change runs; slots are 1-based."""
+    """Target slot and steps show only while a change runs; slots are 1-based."""
     status = box_status()
     assert qidi_box.change_attributes(status) == {
         "target_slot": None,
@@ -242,7 +242,13 @@ def test_change_attributes():
         "loaded_slot": 1,
         "steps": ["cutting", "unloading", "loading", "extra"],
     }
-    controller["task"]["current_queue"] = None
+    controller["task"].update(flow_id=None, current_step=None)
+    assert qidi_box.change_attributes(status) == {
+        "target_slot": None,
+        "loaded_slot": 1,
+        "steps": [],
+    }
+    controller["task"].update(flow_id=7, current_queue=None)
     controller["operation"] = None
     assert qidi_box.change_attributes(status)["steps"] == []
     assert qidi_box.change_attributes(status)["target_slot"] is None
