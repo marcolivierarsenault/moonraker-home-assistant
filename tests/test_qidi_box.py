@@ -388,7 +388,23 @@ async def test_box_change_and_drying_sensors(hass, get_default_api_response):
     controller["operation"]["active_slot"] = "slot3"
     controller["box_warning_info"] = ["Slot 4 filament tangled"]
     status["box_extras"]["boxes"][0]["dry_state"] = 1
-    await _setup(hass, get_default_api_response, BOX_OBJECTS, status)
+    config_entry = await _setup(hass, get_default_api_response, BOX_OBJECTS, status)
+
+    # Keys are 0-based like the slot sensors' keys; names are 1-based.
+    unique_ids = {
+        e.entity_id: e.unique_id
+        for e in er.async_entries_for_config_entry(
+            er.async_get(hass), config_entry.entry_id
+        )
+    }
+    entry_id = config_entry.entry_id
+    assert (
+        unique_ids["binary_sensor.mainsail_box_1_drying"] == f"{entry_id}_box0_drying"
+    )
+    assert (
+        unique_ids["sensor.mainsail_box_slot_1_filament"]
+        == f"{entry_id}_box_slot0_filament"
+    )
 
     state = hass.states.get("sensor.mainsail_box_filament_change")
     assert state.state == "loading"

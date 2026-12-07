@@ -311,7 +311,7 @@ def box_is_drying(status: dict[str, Any], box: int) -> bool:
     boxes = _section(status, "box_extras").get("boxes")
     entry = boxes[box] if isinstance(boxes, list) and box < len(boxes) else None
     if not isinstance(entry, dict) or "dry_state" not in entry:
-        raise KeyError(f"box{box + 1} dry_state")
+        raise KeyError(f"box{box} dry_state")
     if "is_online" in entry and not entry["is_online"]:
-        raise KeyError(f"box{box + 1} offline")
+        raise KeyError(f"box{box} offline")
     return bool(entry["dry_state"])
