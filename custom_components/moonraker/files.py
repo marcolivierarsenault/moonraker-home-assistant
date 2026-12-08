@@ -40,18 +40,18 @@ def _modified(value: Any) -> datetime | None:
     """Return a file's modification time, or None if it isn't a usable time."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not math.isfinite(value):
-        return None
     try:
+        if not math.isfinite(value):
+            return None
         return datetime.fromtimestamp(value, timezone.utc)
     except (OverflowError, OSError, ValueError):
         return None
 
 
-def _sort_key(item: dict[str, Any]) -> float:
+def _sort_key(item: dict[str, Any]) -> tuple[bool, float]:
     """Sort files newest first; those without a usable time go last."""
     modified = _modified(item.get("modified"))
-    return modified.timestamp() if modified else 0.0
+    return (modified is not None, modified.timestamp() if modified else 0.0)
 
 
 def _file_entry(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -113,6 +113,8 @@ class PrintFileList:
         self.stale = False
         # One listing at a time, so an older one can't replace a newer one.
         self._refresh_lock = asyncio.Lock()
+        # Set when the entry unloads: a listing that ends later is ignored.
+        self._closed = False
         self._debouncer = Debouncer(
             hass,
             _LOGGER,
@@ -164,12 +166,17 @@ class PrintFileList:
                 _LOGGER.debug("Unexpected print file listing: %s", listing)
                 self.stale = True
                 return False
+            if self._closed:
+                return False
             self.files = parse_file_list(listing)
             self.updated = datetime.now(timezone.utc)
             self.stale = False
-            # Saved now, so a save can't follow the entry's removal.
-            await self._store.async_save(self._data_to_save())
             self._async_notify()
+            # Saved now, so a save can't follow the entry's removal.
+            try:
+                await self._store.async_save(self._data_to_save())
+            except OSError as err:
+                _LOGGER.warning("Could not save the print file list: %s", err)
             return True
 
     @callback
@@ -182,6 +189,7 @@ class PrintFileList:
     @callback
     def async_shutdown(self) -> None:
         """Stop refreshing when the entry unloads."""
+        self._closed = True
         self._debouncer.async_shutdown()
         self._listeners.clear()
 

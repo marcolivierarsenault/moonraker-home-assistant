@@ -511,3 +511,62 @@ async def test_failed_listing_is_retried_after_a_poll(hass, printer):
 
     assert hass.states.get(FILES_SENSOR).state == "2"
     assert not coordinator.files.stale
+
+
+def test_parse_file_list_dates_and_sorting():
+    """Huge times aren't dates, and undated files follow every dated one."""
+    listing = {
+        "files": [
+            {"filename": "undated.gcode"},
+            {"filename": "epoch.gcode", "modified": 0},
+            {"filename": "old.gcode", "modified": -1000},
+            {"filename": "huge.gcode", "modified": 10**400},
+        ]
+    }
+
+    assert [f["filename"] for f in parse_file_list(listing)] == [
+        "epoch.gcode",
+        "old.gcode",
+        "undated.gcode",
+        "huge.gcode",
+    ]
+
+
+async def test_listing_after_unload_is_ignored(hass, printer, hass_storage):
+    """A listing that ends after the entry unloads changes and saves nothing."""
+    _, coordinator = await _setup(hass)
+    files = coordinator.files
+    hass_storage.pop(STORAGE_KEY, None)
+
+    files.async_shutdown()
+    printer.listing = {"files": []}
+    assert not await files.async_refresh()
+
+    assert len(files.files) == 2
+    assert STORAGE_KEY not in hass_storage
+
+
+async def test_failed_save_still_updates_the_entities(hass, printer):
+    """The entities show the new list even if it can't be saved."""
+    _, coordinator = await _setup(hass)
+    printer.listing = {"files": [{"filename": "only.gcode"}]}
+
+    with patch(
+        "homeassistant.helpers.storage.Store.async_save", side_effect=OSError("full")
+    ):
+        assert await coordinator.files.async_refresh()
+
+    assert hass.states.get(FILES_SENSOR).state == "1"
+
+
+async def test_listener_can_be_removed(hass, printer):
+    """A removed listener isn't called again."""
+    _, coordinator = await _setup(hass)
+    calls = []
+    remove = coordinator.files.async_add_listener(lambda: calls.append(1))
+
+    remove()
+    remove()
+    await coordinator.files.async_refresh()
+
+    assert calls == []

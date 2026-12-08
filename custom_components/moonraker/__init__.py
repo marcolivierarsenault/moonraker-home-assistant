@@ -1304,6 +1304,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Handle removal of an entry."""
     coordinator = hass.data[DOMAIN][entry.entry_id]
+    # Stop file list refreshes before the client and the entry go away.
+    coordinator.files.async_shutdown()
     unloaded = all(
         await asyncio.gather(
             *[
