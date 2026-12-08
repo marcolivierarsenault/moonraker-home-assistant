@@ -181,6 +181,11 @@ async def test_file_changes_refresh_the_list(hass, printer):
     assert hass.states.get(FILES_SENSOR).state == "unavailable"
 
     printer.fail.clear()
+    # Let the cooldown after the listing at setup end
+    async_fire_time_changed(
+        hass, dt_util.utcnow() + timedelta(seconds=REFRESH_COOLDOWN + 1)
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
     for _ in range(3):
         await coordinator.moonraker.on_notification(NOTIFY_FILELIST_CHANGED, [{}])
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -188,7 +193,7 @@ async def test_file_changes_refresh_the_list(hass, printer):
 
     printer.listing = {"files": [{"filename": "only.gcode", "modified": 1.0}]}
     async_fire_time_changed(
-        hass, dt_util.utcnow() + timedelta(seconds=REFRESH_COOLDOWN + 1)
+        hass, dt_util.utcnow() + timedelta(seconds=2 * REFRESH_COOLDOWN + 2)
     )
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(FILES_SENSOR).state == "1"
@@ -202,6 +207,10 @@ async def test_reconnect_refreshes_the_list(hass, printer):
     printer.listing = {"files": []}
 
     await coordinator.moonraker.state_changed(WEBSOCKET_STATE_CONNECTED)
+    # Just after setup, the refresh waits for the cooldown
+    async_fire_time_changed(
+        hass, dt_util.utcnow() + timedelta(seconds=REFRESH_COOLDOWN + 1)
+    )
     await hass.async_block_till_done(wait_background_tasks=True)
 
     assert hass.states.get(FILES_SENSOR).state == "0"

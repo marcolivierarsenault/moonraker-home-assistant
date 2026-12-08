@@ -489,8 +489,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         await api.stop()
         raise ConfigEntryNotReady
 
-    await coordinator.files.async_refresh()
-
     hass.data[DOMAIN][entry.entry_id] = coordinator
     for platform in PLATFORMS:
         coordinator.platforms.append(platform)
@@ -501,6 +499,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         coordinator.clear_setup_cache()
     # The platforms have added every object they need, so subscribe to them.
     coordinator.async_start_push()
+    # Listing every file with its details takes a few seconds on some
+    # printers, so the entities start with the saved list.
+    coordinator.files.async_schedule_refresh()
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
     async def send_gcode_service(service_call):
