@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN, METHODS
 
@@ -79,6 +79,23 @@ def parse_file_list(listing: Any) -> list[dict[str, Any]]:
     items = [item for item in files if isinstance(item, dict)]
     items.sort(key=_sort_key, reverse=True)
     return [entry for item in items if (entry := _file_entry(item)) is not None]
+
+
+def _is_file_listing(listing: Any) -> bool:
+    """Return True if a reply is a listing of files.
+
+    A list of entries none of which names a file isn't one, so it doesn't
+    replace the files. An empty list, or only hidden files, is.
+    """
+    files = listing.get("files") if isinstance(listing, dict) else None
+    if not isinstance(files, list):
+        return False
+    return not files or any(
+        isinstance(item, dict)
+        and isinstance(item.get("filename"), str)
+        and item["filename"]
+        for item in files
+    )
 
 
 def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -156,13 +173,11 @@ class PrintFileList:
                     {"path": "gcodes", "extended": True},
                     quiet=True,
                 )
-            except UpdateFailed as err:
+            except HomeAssistantError as err:
                 _LOGGER.debug("Could not list the print files: %s", err)
                 self.stale = True
                 return False
-            if not isinstance(listing, dict) or not isinstance(
-                listing.get("files"), list
-            ):
+            if not _is_file_listing(listing):
                 _LOGGER.debug("Unexpected print file listing: %s", listing)
                 self.stale = True
                 return False
@@ -192,6 +207,11 @@ class PrintFileList:
         self._closed = True
         self._debouncer.async_shutdown()
         self._listeners.clear()
+
+    async def async_wait_idle(self) -> None:
+        """Wait for a listing that is running to end."""
+        async with self._refresh_lock:
+            return
 
     @callback
     def async_add_listener(self, update_callback: CALLBACK_TYPE) -> Callable[[], None]:

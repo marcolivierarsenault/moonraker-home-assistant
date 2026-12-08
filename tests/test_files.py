@@ -6,6 +6,7 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
+import voluptuous as vol
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
@@ -63,6 +64,10 @@ class Printer:
         self.start_result = "ok"
         self.fail: set[str] = set()
         self.calls = []
+        # Seconds the print state takes to arrive, to let calls overlap
+        self.state_delay = 0.0
+        # Awaited during a file listing, to hold it while a test acts
+        self.listing_gate: asyncio.Event | None = None
 
     async def call_method(self, method, **kwargs):
         """Answer a call."""
@@ -70,11 +75,16 @@ class Printer:
         if method in self.fail:
             raise ConnectionError
         if method == DIRECTORY and kwargs.get("path") == "gcodes":
+            if self.listing_gate is not None:
+                await self.listing_gate.wait()
             return self.listing
         if method == INFO:
             return self.info
         if method == QUERY and kwargs.get("objects") == {"print_stats": ["state"]}:
-            return {"status": {"print_stats": {"state": self.print_state}}}
+            state = self.print_state
+            if self.state_delay:
+                await asyncio.sleep(self.state_delay)
+            return {"status": {"print_stats": {"state": state}}}
         if method == START:
             if self.start_result == "ok":
                 self.print_state = "printing"
@@ -167,7 +177,16 @@ async def test_files_listed_at_setup(hass, printer):
     assert printer.calls.count((DIRECTORY, {"path": "gcodes", "extended": True})) == 1
 
 
-@pytest.mark.parametrize("listing", [None, {"dirs": []}, {"files": None}])
+@pytest.mark.parametrize(
+    "listing",
+    [
+        None,
+        {"dirs": []},
+        {"files": None},
+        {"error": {"code": 404, "message": "Not found"}},
+        {"files": [{}, {"filename": ""}, "x.gcode"]},
+    ],
+)
 async def test_unlisted_files_are_unavailable(hass, printer, listing):
     """Without a listing yet, the file entities are unavailable."""
     printer.listing = listing
@@ -399,6 +418,8 @@ async def test_start_print_needs_the_print_state(hass, printer, query):
 async def test_simultaneous_starts_start_one_print(hass, printer):
     """Two starts at once: the second sees the first one's print."""
     entry, _ = await _setup(hass)
+    # Without the lock, the second start would pass its checks meanwhile
+    printer.state_delay = 0.05
 
     results = await asyncio.gather(
         _start(hass, entry), _start(hass, entry), return_exceptions=True
@@ -513,6 +534,29 @@ async def test_failed_listing_is_retried_after_a_poll(hass, printer):
     assert not coordinator.files.stale
 
 
+def test_only_hidden_files_is_an_empty_list():
+    """A folder with only hidden files has no print files."""
+    assert parse_file_list({"files": [{"filename": ".hidden"}]}) == []
+
+
+async def test_filename_kept_as_given(hass, printer):
+    """Spaces around a filename are part of it."""
+    entry, _ = await _setup(hass)
+
+    await _start(hass, entry, " spaced.gcode ")
+
+    assert (START, {"filename": " spaced.gcode "}) in printer.calls
+
+
+async def test_blank_filename_is_refused(hass, printer):
+    """A blank filename fails before anything is sent."""
+    entry, _ = await _setup(hass)
+
+    with pytest.raises(vol.Invalid):
+        await _start(hass, entry, "   ")
+    assert printer.count(START) == 0
+
+
 def test_parse_file_list_dates_and_sorting():
     """Huge times aren't dates, and undated files follow every dated one."""
     listing = {
@@ -534,14 +578,27 @@ def test_parse_file_list_dates_and_sorting():
 
 async def test_listing_after_unload_is_ignored(hass, printer, hass_storage):
     """A listing that ends after the entry unloads changes and saves nothing."""
-    _, coordinator = await _setup(hass)
+    entry, coordinator = await _setup(hass)
     files = coordinator.files
     hass_storage.pop(STORAGE_KEY, None)
-
-    files.async_shutdown()
     printer.listing = {"files": []}
-    assert not await files.async_refresh()
+    printer.listing_gate = asyncio.Event()
 
+    refresh = hass.async_create_task(files.async_refresh())
+    await asyncio.sleep(0)
+    unload = hass.async_create_task(async_unload_entry(hass, entry))
+    for _ in range(100):
+        if files._closed:
+            break
+        await asyncio.sleep(0.01)
+    # The unload has stopped the list and waits for the running listing
+    assert files._closed
+    await asyncio.sleep(0.05)
+    assert not unload.done()
+    printer.listing_gate.set()
+
+    assert not await refresh
+    assert await unload
     assert len(files.files) == 2
     assert STORAGE_KEY not in hass_storage
 

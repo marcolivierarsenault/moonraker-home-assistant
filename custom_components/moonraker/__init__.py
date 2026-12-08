@@ -58,9 +58,17 @@ SEND_GCODE_SCHEMA = vol.Schema(
     {vol.Optional("wait", default=True): cv.boolean}, extra=vol.ALLOW_EXTRA
 )
 
+
+def _nonblank(value: str) -> str:
+    """Reject a blank value without changing it: a filename can end in spaces."""
+    if not value.strip():
+        raise vol.Invalid("must not be blank")
+    return value
+
+
 # Only checks the filename: Home Assistant adds the action's target fields
 START_PRINT_SCHEMA = vol.Schema(
-    {vol.Required("filename"): vol.All(cv.string, vol.Strip, vol.Length(min=1))},
+    {vol.Required("filename"): vol.All(cv.string, _nonblank)},
     extra=vol.ALLOW_EXTRA,
 )
 
@@ -1304,8 +1312,6 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Handle removal of an entry."""
     coordinator = hass.data[DOMAIN][entry.entry_id]
-    # Stop file list refreshes before the client and the entry go away.
-    coordinator.files.async_shutdown()
     unloaded = all(
         await asyncio.gather(
             *[
@@ -1316,6 +1322,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
     )
     if unloaded:
+        # Stop file list refreshes, and let a running one end, before the
+        # client and the entry go away.
+        coordinator.files.async_shutdown()
+        await coordinator.files.async_wait_idle()
         await coordinator.moonraker.stop()
         hass.data[DOMAIN].pop(entry.entry_id)
 
