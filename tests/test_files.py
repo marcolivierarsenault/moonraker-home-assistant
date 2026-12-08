@@ -387,12 +387,6 @@ async def test_queue_remove_takes_the_first_job(hass, printer):
         None,
         {"queued_jobs": "a.gcode"},
         {"queued_jobs": ["a.gcode", {"filename": "b.gcode", "job_id": "1"}]},
-        {
-            "queued_jobs": [
-                {"filename": "a.gcode"},
-                {"filename": "a.gcode", "job_id": ""},
-            ]
-        },
     ],
 )
 async def test_queue_remove_needs_a_queued_job(hass, printer, status):
@@ -402,6 +396,37 @@ async def test_queue_remove_needs_a_queued_job(hass, printer, status):
 
     with pytest.raises(
         HomeAssistantError, match="^a.gcode is not in the queue on mainsail$"
+    ):
+        await _queue(hass, entry, "remove", "a.gcode")
+    assert printer.count(DELETE) == 0
+
+
+@pytest.mark.parametrize(
+    "first", [{"filename": "a.gcode"}, {"filename": "a.gcode", "job_id": ""}]
+)
+async def test_queue_remove_never_takes_a_later_job(hass, printer, first):
+    """A first job without an id fails the remove instead of removing a later one."""
+    entry, _ = await _setup(hass)
+    printer.status_result = {
+        "queued_jobs": [first, {"filename": "a.gcode", "job_id": "0002"}]
+    }
+
+    with pytest.raises(
+        HomeAssistantError,
+        match="^The queued job for a.gcode on mainsail has no job id$",
+    ):
+        await _queue(hass, entry, "remove", "a.gcode")
+    assert printer.count(DELETE) == 0
+
+
+async def test_queue_remove_reports_moonraker_error(hass, printer):
+    """Moonraker's reason for not answering the queue status is shown."""
+    entry, _ = await _setup(hass)
+    printer.status_result = {"error": {"code": 404, "message": "Method not found"}}
+
+    with pytest.raises(
+        HomeAssistantError,
+        match="^Could not read the queue on mainsail: Method not found$",
     ):
         await _queue(hass, entry, "remove", "a.gcode")
     assert printer.count(DELETE) == 0
@@ -423,8 +448,8 @@ async def test_simultaneous_removes_remove_two_jobs(hass, printer):
     assert printer.jobs == []
 
 
-async def test_queue_remove_reports_unreachable_printer(hass, printer):
-    """The printer must answer to find the job to remove."""
+async def test_queue_remove_reports_failed_status(hass, printer):
+    """A queue status that fails says the queue couldn't be read."""
     entry, _ = await _setup(hass)
     printer.fail.add(STATUS)
 
@@ -434,7 +459,10 @@ async def test_queue_remove_reports_unreachable_printer(hass, printer):
             new_callable=AsyncMock,
             return_value=True,
         ),
-        pytest.raises(HomeAssistantError, match="^Could not reach mainsail$"),
+        pytest.raises(
+            HomeAssistantError,
+            match="^Could not read the queue on mainsail: no answer$",
+        ),
     ):
         await _queue(hass, entry, "remove", "a.gcode")
 

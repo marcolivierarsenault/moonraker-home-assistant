@@ -345,13 +345,21 @@ async def _async_queued_job_id(coordinator, name: str, filename: str) -> str:
             METHODS.SERVER_JOB_QUEUE_STATUS, quiet=True
         )
     except UpdateFailed as err:
-        raise HomeAssistantError(f"Could not reach {name}") from err
+        raise HomeAssistantError(
+            f"Could not read the queue on {name}: {str(err) or 'no answer'}"
+        ) from err
+    if message := _moonraker_error_message(queue):
+        raise HomeAssistantError(f"Could not read the queue on {name}: {message}")
     jobs = queue.get("queued_jobs") if isinstance(queue, dict) else None
     for job in jobs if isinstance(jobs, list) else ():
         if isinstance(job, dict) and job.get("filename") == filename:
             job_id = job.get("job_id")
-            if isinstance(job_id, str) and job_id:
-                return job_id
+            # Never fall back to a later job for the same file
+            if not isinstance(job_id, str) or not job_id:
+                raise HomeAssistantError(
+                    f"The queued job for {filename} on {name} has no job id"
+                )
+            return job_id
     raise HomeAssistantError(f"{filename} is not in the queue on {name}")
 
 
