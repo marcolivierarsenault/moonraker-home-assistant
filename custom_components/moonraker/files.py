@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
@@ -34,15 +36,32 @@ _METADATA_FIELDS = (
 )
 
 
+def _modified(value: Any) -> datetime | None:
+    """Return a file's modification time, or None if it isn't a usable time."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value):
+        return None
+    try:
+        return datetime.fromtimestamp(value, timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _sort_key(item: dict[str, Any]) -> float:
+    """Sort files newest first; those without a usable time go last."""
+    modified = _modified(item.get("modified"))
+    return modified.timestamp() if modified else 0.0
+
+
 def _file_entry(item: dict[str, Any]) -> dict[str, Any] | None:
     """Return what is kept of a file in Moonraker's extended listing."""
     filename = item.get("filename")
     if not isinstance(filename, str) or not filename or filename.startswith("."):
         return None
     entry: dict[str, Any] = {"filename": filename}
-    modified = item.get("modified")
-    if isinstance(modified, (int, float)):
-        entry["modified"] = datetime.fromtimestamp(modified, timezone.utc).isoformat()
+    if (modified := _modified(item.get("modified"))) is not None:
+        entry["modified"] = modified.isoformat()
     if isinstance(item.get("size"), int):
         entry["size"] = item["size"]
     for field in _METADATA_FIELDS:
@@ -58,7 +77,7 @@ def parse_file_list(listing: Any) -> list[dict[str, Any]]:
     if not isinstance(files, list):
         return []
     items = [item for item in files if isinstance(item, dict)]
-    items.sort(key=lambda item: item.get("modified") or 0, reverse=True)
+    items.sort(key=_sort_key, reverse=True)
     return [entry for item in items if (entry := _file_entry(item)) is not None]
 
 
@@ -90,6 +109,10 @@ class PrintFileList:
         # When the list was last read from the printer
         self.updated: datetime | None = None
         self._listeners: list[CALLBACK_TYPE] = []
+        # The last attempt to read the list failed, so it may be out of date.
+        self.stale = False
+        # One listing at a time, so an older one can't replace a newer one.
+        self._refresh_lock = asyncio.Lock()
         self._debouncer = Debouncer(
             hass,
             _LOGGER,
@@ -124,23 +147,30 @@ class PrintFileList:
 
     async def async_refresh(self) -> bool:
         """Read the list from the printer; keep the saved one if that fails."""
-        try:
-            listing = await self._coordinator.async_fetch_data(
-                METHODS.SERVER_FILES_GET_DIRECTORY,
-                {"path": "gcodes", "extended": True},
-                quiet=True,
-            )
-        except UpdateFailed as err:
-            _LOGGER.debug("Could not list the print files: %s", err)
-            return False
-        if not isinstance(listing, dict) or "files" not in listing:
-            _LOGGER.debug("Unexpected print file listing: %s", listing)
-            return False
-        self.files = parse_file_list(listing)
-        self.updated = datetime.now(timezone.utc)
-        self._store.async_delay_save(self._data_to_save, 1)
-        self._async_notify()
-        return True
+        async with self._refresh_lock:
+            try:
+                listing = await self._coordinator.async_fetch_data(
+                    METHODS.SERVER_FILES_GET_DIRECTORY,
+                    {"path": "gcodes", "extended": True},
+                    quiet=True,
+                )
+            except UpdateFailed as err:
+                _LOGGER.debug("Could not list the print files: %s", err)
+                self.stale = True
+                return False
+            if not isinstance(listing, dict) or not isinstance(
+                listing.get("files"), list
+            ):
+                _LOGGER.debug("Unexpected print file listing: %s", listing)
+                self.stale = True
+                return False
+            self.files = parse_file_list(listing)
+            self.updated = datetime.now(timezone.utc)
+            self.stale = False
+            # Saved now, so a save can't follow the entry's removal.
+            await self._store.async_save(self._data_to_save())
+            self._async_notify()
+            return True
 
     @callback
     def async_schedule_refresh(self) -> None:

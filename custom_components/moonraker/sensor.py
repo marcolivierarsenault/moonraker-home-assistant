@@ -1545,7 +1545,7 @@ class PrintFilesSensor(PrintFileListEntity, SensorEntity):
         """Init."""
         super().__init__(coordinator, entry)
         self._attr_unique_id = f"{entry.entry_id}_print_files"
-        self._attr_name = "Print files"
+        self._attr_name = "Print Files"
         self._attr_has_entity_name = True
         self._attr_icon = "mdi:file-multiple-outline"
 

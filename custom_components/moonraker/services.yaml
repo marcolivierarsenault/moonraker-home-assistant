@@ -35,7 +35,7 @@ start_print:
           integration: moonraker
     filename:
       name: "File"
-      description: "Name of the file in the printer's gcodes folder, as the Print files sensor lists it. Files in subfolders include the folder, for example: parts/bracket.gcode"
+      description: "Name of the file in the printer's gcodes folder, as the Print Files sensor lists it. Files in subfolders include the folder, for example: parts/bracket.gcode"
       required: true
       example: "benchy.gcode"
       selector:

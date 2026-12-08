@@ -1,5 +1,6 @@
 """Test the print file list, its entities and the start_print action."""
 
+import asyncio
 import re
 from datetime import timedelta
 from unittest.mock import AsyncMock, PropertyMock, patch
@@ -75,6 +76,8 @@ class Printer:
         if method == QUERY and kwargs.get("objects") == {"print_stats": ["state"]}:
             return {"status": {"print_stats": {"state": self.print_state}}}
         if method == START:
+            if self.start_result == "ok":
+                self.print_state = "printing"
             return self.start_result
         return self.response
 
@@ -164,7 +167,7 @@ async def test_files_listed_at_setup(hass, printer):
     assert printer.calls.count((DIRECTORY, {"path": "gcodes", "extended": True})) == 1
 
 
-@pytest.mark.parametrize("listing", [None, {"dirs": []}])
+@pytest.mark.parametrize("listing", [None, {"dirs": []}, {"files": None}])
 async def test_unlisted_files_are_unavailable(hass, printer, listing):
     """Without a listing yet, the file entities are unavailable."""
     printer.listing = listing
@@ -272,8 +275,6 @@ async def test_bad_saved_list_is_ignored(hass, printer, hass_storage, data):
 async def test_list_is_saved_and_removed_with_the_entry(hass, printer, hass_storage):
     """The list is saved for restarts, and deleted with the entry."""
     entry, _ = await _setup(hass)
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
-    await hass.async_block_till_done()
     saved = hass_storage[STORAGE_KEY]["data"]
     assert [f["filename"] for f in saved["files"]] == ["new.gcode.3mf", "old.gcode"]
     assert saved["updated"]
@@ -361,13 +362,52 @@ async def test_start_print_refuses_while_printing(hass, printer, print_state):
     assert printer.count(START) == 0
 
 
-async def test_start_print_refuses_offline_printer(hass, printer):
-    """An offline printer is reported as such."""
+async def test_start_print_after_a_failed_poll(hass, printer):
+    """The printer's live answers decide, not the last poll."""
     entry, coordinator = await _setup(hass)
     coordinator.last_update_success = False
 
-    with pytest.raises(HomeAssistantError, match="mainsail is offline"):
+    await _start(hass, entry)
+
+    assert printer.count(START) == 1
+
+
+@pytest.mark.parametrize(
+    "query", [None, {"status": None}, {"status": {"print_stats": "x"}}, {}]
+)
+async def test_start_print_needs_the_print_state(hass, printer, query):
+    """Without a print state, the printer may be busy, so nothing starts."""
+    entry, _ = await _setup(hass)
+    original = printer.call_method
+
+    async def call_method(method, **kwargs):
+        if method == QUERY and kwargs.get("objects") == {"print_stats": ["state"]}:
+            return query
+        return await original(method, **kwargs)
+
+    printer.call_method = call_method
+    with (
+        patch("moonraker_api.MoonrakerClient.call_method", side_effect=call_method),
+        pytest.raises(
+            HomeAssistantError, match="Could not read the print state of mainsail"
+        ),
+    ):
         await _start(hass, entry)
+    assert printer.count(START) == 0
+
+
+async def test_simultaneous_starts_start_one_print(hass, printer):
+    """Two starts at once: the second sees the first one's print."""
+    entry, _ = await _setup(hass)
+
+    results = await asyncio.gather(
+        _start(hass, entry), _start(hass, entry), return_exceptions=True
+    )
+
+    assert printer.count(START) == 1
+    errors = [r for r in results if isinstance(r, Exception)]
+    assert len(errors) == 1
+    assert str(errors[0]) == "mainsail already has a printing print"
 
 
 async def test_start_print_reports_unreachable_printer(hass, printer):
@@ -419,3 +459,55 @@ async def test_start_print_needs_one_printer(hass, printer):
             {"device_id": "unknown", "filename": "a.gcode"},
             blocking=True,
         )
+
+
+def test_parse_file_list_with_unusable_times():
+    """Files with unusable times are kept, last, without a date."""
+    listing = {
+        "files": [
+            {"filename": "text.gcode", "modified": "yesterday"},
+            {"filename": "huge.gcode", "modified": 1e300},
+            {"filename": "nan.gcode", "modified": float("nan")},
+            {"filename": "flag.gcode", "modified": True},
+            {"filename": "ok.gcode", "modified": 1000},
+        ]
+    }
+
+    files = parse_file_list(listing)
+
+    assert files[0] == {"filename": "ok.gcode", "modified": "1970-01-01T00:16:40+00:00"}
+    assert [f["filename"] for f in files[1:]] == [
+        "text.gcode",
+        "huge.gcode",
+        "nan.gcode",
+        "flag.gcode",
+    ]
+    assert all("modified" not in f for f in files[1:])
+
+
+async def test_malformed_listing_keeps_the_list(hass, printer):
+    """A listing that isn't a file list doesn't replace the files."""
+    _, coordinator = await _setup(hass)
+
+    printer.listing = {"files": "junk"}
+    assert not await coordinator.files.async_refresh()
+
+    assert hass.states.get(FILES_SENSOR).state == "2"
+    assert coordinator.files.stale
+
+
+async def test_failed_listing_is_retried_after_a_poll(hass, printer):
+    """A listing that failed is tried again once a poll succeeds."""
+    printer.fail.add(DIRECTORY)
+    _, coordinator = await _setup(hass)
+    assert hass.states.get(FILES_SENSOR).state == "unavailable"
+
+    printer.fail.clear()
+    async_fire_time_changed(
+        hass, dt_util.utcnow() + timedelta(seconds=REFRESH_COOLDOWN + 1)
+    )
+    await coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get(FILES_SENSOR).state == "2"
+    assert not coordinator.files.stale

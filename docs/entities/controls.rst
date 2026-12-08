@@ -169,7 +169,7 @@ List of actions available to send command to the printer.
   * - Start print
     - Start printing a file that is on the printer.
     - | **Target**: (DEVICE) Moonraker device that should print.
-      | **File**: Name of the file in the printer's ``gcodes`` folder, as the **Print files** sensor lists it. Files in subfolders include the folder, for example ``parts/bracket.gcode``.
+      | **File**: Name of the file in the printer's ``gcodes`` folder, as the **Print Files** sensor lists it. Files in subfolders include the folder, for example ``parts/bracket.gcode``.
 
 If the printer rejects a command, for example because Klipper reports ``Must home axis first``, the action fails and shows Klipper's message. An automation or script stops at that step unless the step sets ``continue_on_error: true``.
 
@@ -184,7 +184,7 @@ Start print
 
 The **Start print** action (``moonraker.start_print``) first checks that the printer is reachable, that Klipper is ready and that no print is running or paused, and fails with the reason if not. Otherwise it starts the file, as the printer's own interface would, so the printer runs its usual start macro. Moonraker's reason for refusing a print, such as a file that doesn't exist, fails the action too.
 
-For example, to print the file chosen in the **Print file** select at 3:00:
+For example, to print the file chosen in the **Print File** select at 3:00:
 
 .. code-block:: yaml
 
@@ -207,9 +207,9 @@ Print files
 
   * - Entity
     - Description
-  * - Print files (sensor)
+  * - Print Files (sensor)
     - The number of files at the top level of the printer's ``gcodes`` folder. Its ``files`` attribute lists them, newest first, with the details Moonraker has for each: ``modified``, ``size``, ``estimated_time`` (seconds), ``filament_total`` (mm), ``filament_weight_total`` (g), ``filament_type``, ``filament_name`` and ``slicer``. ``listed_at`` is when the list was read from the printer.
-  * - Print file (select)
+  * - Print File (select)
     - Choose one of the files, for example for an automation that starts it with the **Start print** action. Choosing a file doesn't start it.
 
 The list is read when the integration loads, when Moonraker reports a file change and when the integration reconnects to the printer. It is saved, so both entities keep showing the last list while the printer is off. The ``files`` attribute isn't recorded in the history, because it can be long.

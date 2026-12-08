@@ -24,7 +24,7 @@ class PrintFileSelect(PrintFileListEntity, SelectEntity, RestoreEntity):
         """Init."""
         super().__init__(coordinator, entry)
         self._attr_unique_id = f"{entry.entry_id}_print_file"
-        self._attr_name = "Print file"
+        self._attr_name = "Print File"
         self._attr_has_entity_name = True
         self._attr_icon = "mdi:file-document-outline"
         self._chosen: str | None = None

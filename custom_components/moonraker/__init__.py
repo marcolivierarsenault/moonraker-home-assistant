@@ -294,9 +294,17 @@ async def _async_send_gcode(
 
 
 async def _async_start_print(coordinator, name: str, filename: str) -> None:
-    """Start printing a file, if the printer is ready and not printing."""
-    if not coordinator.last_update_success:
-        raise HomeAssistantError(f"{name} is offline")
+    """Start printing a file, if the printer is ready and not printing.
+
+    Starts on one printer run one at a time, so a second start sees the first
+    one's print and is refused.
+    """
+    async with coordinator.start_print_lock:
+        await _async_start_print_now(coordinator, name, filename)
+
+
+async def _async_start_print_now(coordinator, name: str, filename: str) -> None:
+    """Check the printer's live state, then start the print."""
     try:
         info = await coordinator.async_fetch_data(METHODS.PRINTER_INFO, quiet=True)
         query = await coordinator.async_fetch_data(
@@ -318,7 +326,10 @@ async def _async_start_print(coordinator, name: str, filename: str) -> None:
         raise HomeAssistantError(f"{name} is not ready ({klippy_state}){detail}")
 
     status = query.get("status") if isinstance(query, dict) else None
-    print_state = ((status or {}).get("print_stats") or {}).get("state")
+    print_stats = status.get("print_stats") if isinstance(status, dict) else None
+    print_state = print_stats.get("state") if isinstance(print_stats, dict) else None
+    if not isinstance(print_state, str) or not print_state:
+        raise HomeAssistantError(f"Could not read the print state of {name}")
     if print_state in _BUSY_PRINT_STATES:
         raise HomeAssistantError(f"{name} already has a {print_state} print")
 
@@ -744,6 +755,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._file_details_for: tuple[str, str | None] | None = None
         # Print files on the printer, kept while it is off
         self.files = PrintFileList(hass, self)
+        # Lets one start_print action at a time check the state and start.
+        self.start_print_lock = asyncio.Lock()
         client.notification_handler = self._async_handle_notification
         # A new websocket has no subscription.
         client.connected_handler = self._async_websocket_connected
@@ -787,6 +800,9 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         if not self._subscribed:
             # Retry a subscription that failed, now Moonraker answers again.
             self._async_resubscribe()
+        if self.files.stale:
+            # Retry a file listing that failed, now Moonraker answers again.
+            self.files.async_schedule_refresh()
         return data
 
     async def _async_fetch_all_data(self):
