@@ -12,7 +12,13 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -22,7 +28,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import MoonrakerApiClient
-from .files import PrintFileList, async_remove_file_list
+from .files import parse_file_list
 from .const import (
     CONF_API_KEY,
     CONF_PORT,
@@ -71,6 +77,15 @@ JOB_QUEUE_SCHEMA = vol.Schema(
     {
         vol.Required("action"): vol.In(["add", "remove"]),
         vol.Required("filename"): vol.All(cv.string, _nonblank),
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
+# Only checks its own fields: Home Assistant adds the action's target fields
+LIST_FILES_SCHEMA = vol.Schema(
+    {
+        vol.Optional("path", default=""): cv.string,
+        vol.Optional("recursive", default=False): cv.boolean,
     },
     extra=vol.ALLOW_EXTRA,
 )
@@ -363,6 +378,57 @@ async def _async_queued_job_id(coordinator, name: str, filename: str) -> str:
     raise HomeAssistantError(f"{filename} is not in the queue on {name}")
 
 
+async def _async_list_files(
+    coordinator, name: str, path: str, recursive: bool
+) -> dict[str, Any]:
+    """Return the print files in a folder of gcodes, newest first.
+
+    With recursive on, the files of its subfolders too. Filenames include
+    their folder, as the job_queue action takes them.
+    """
+    found: list[dict[str, Any]] = []
+    folders: list[str] = []
+    pending = [path.strip("/")]
+    while pending:
+        folder = pending.pop(0)
+        listing = await _async_list_folder(coordinator, name, folder)
+        prefix = f"{folder}/" if folder else ""
+        found.extend(
+            {**item, "filename": prefix + item["filename"]}
+            for item in listing["files"]
+            if isinstance(item, dict)
+            and isinstance(item.get("filename"), str)
+            and item["filename"]
+            and not item["filename"].startswith(".")
+        )
+        dirs = listing.get("dirs")
+        for item in dirs if isinstance(dirs, list) else ():
+            dirname = item.get("dirname") if isinstance(item, dict) else None
+            if isinstance(dirname, str) and dirname and not dirname.startswith("."):
+                folders.append(prefix + dirname)
+                if recursive:
+                    pending.append(prefix + dirname)
+    return {"files": parse_file_list({"files": found}), "folders": folders}
+
+
+async def _async_list_folder(coordinator, name: str, folder: str) -> dict[str, Any]:
+    """Return Moonraker's listing of one folder of gcodes, with file details."""
+    failure = f"Could not list the files in {folder or 'gcodes'} on {name}"
+    try:
+        listing = await coordinator.async_fetch_data(
+            METHODS.SERVER_FILES_GET_DIRECTORY,
+            {"path": f"gcodes/{folder}" if folder else "gcodes", "extended": True},
+            quiet=True,
+        )
+    except UpdateFailed as err:
+        raise HomeAssistantError(f"{failure}: {str(err) or 'no answer'}") from err
+    if message := _moonraker_error_message(listing):
+        raise HomeAssistantError(f"{failure}: {message}")
+    if not isinstance(listing, dict) or not isinstance(listing.get("files"), list):
+        raise HomeAssistantError(f"{failure}: unexpected answer")
+    return listing
+
+
 async def _async_send_gcode_to_printers(
     hass: HomeAssistant, targets: list[tuple[Any, str]], script: str, wait: bool
 ) -> list[str]:
@@ -512,7 +578,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         hass, client=api, config_entry=entry, api_device_name=api_device_name
     )
 
-    await coordinator.files.async_load()
     await coordinator.async_refresh()
 
     if not coordinator.last_update_success:
@@ -529,9 +594,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         coordinator.clear_setup_cache()
     # The platforms have added every object they need, so subscribe to them.
     coordinator.async_start_push()
-    # Listing every file with its details takes a few seconds on some
-    # printers, so the entities start with the saved list.
-    coordinator.files.async_schedule_refresh()
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
     async def send_gcode_service(service_call):
@@ -574,6 +636,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     hass.services.async_register(
         DOMAIN, "job_queue", job_queue_service, schema=JOB_QUEUE_SCHEMA
+    )
+
+    async def list_files_service(service_call: ServiceCall) -> ServiceResponse:
+        """Return the print files in a folder of a printer's gcodes."""
+        targets = _resolve_printers(hass, service_call.data["device_id"])
+        if len(targets) != 1:
+            raise HomeAssistantError("Choose one loaded Moonraker printer")
+        coordinator, name = targets[0]
+        return await _async_list_files(
+            coordinator,
+            name,
+            service_call.data["path"],
+            service_call.data["recursive"],
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        "list_files",
+        list_files_service,
+        schema=LIST_FILES_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
 
     return True
@@ -777,8 +860,6 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._file_details: dict[str, dict[str, Any]] = {}
         # Filename and print state the details were last fetched for
         self._file_details_for: tuple[str, str | None] | None = None
-        # Print files on the printer, kept while it is off
-        self.files = PrintFileList(hass, self)
         # Lets one job_queue action at a time read and change the queue.
         self.queue_lock = asyncio.Lock()
         client.notification_handler = self._async_handle_notification
@@ -824,9 +905,6 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         if not self._subscribed:
             # Retry a subscription that failed, now Moonraker answers again.
             self._async_resubscribe()
-        if self.files.stale:
-            # Retry a file listing that failed, now Moonraker answers again.
-            self.files.async_schedule_refresh()
         return data
 
     async def _async_fetch_all_data(self):
@@ -1214,7 +1292,6 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._subscribed = False
         # File changes were not notified while disconnected.
         self.clear_file_details()
-        self.files.async_schedule_refresh()
         self._async_resubscribe()
 
     async def _async_handle_notification(self, method: str, params: Any) -> None:
@@ -1226,7 +1303,6 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             return
         if method == NOTIFY_FILELIST_CHANGED:
             self.clear_file_details()
-            self.files.async_schedule_refresh()
             return
         if method != NOTIFY_STATUS_UPDATE:
             return
@@ -1294,7 +1370,6 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self.moonraker.notification_handler = None
         self.moonraker.connected_handler = None
         self._async_cancel_push_flush()
-        self.files.async_shutdown()
         await super().async_shutdown()
 
     def add_data_updater(self, updater):
@@ -1338,19 +1413,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
     )
     if unloaded:
-        # Stop file list refreshes, and let a running one end, before the
-        # client and the entry go away.
-        coordinator.files.async_shutdown()
-        await coordinator.files.async_wait_idle()
         await coordinator.moonraker.stop()
         hass.data[DOMAIN].pop(entry.entry_id)
 
     return unloaded
-
-
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Delete what the entry saved."""
-    await async_remove_file_list(hass, entry.entry_id)
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

@@ -19,7 +19,6 @@ PLATFORMS = [
     Platform.SWITCH,
     Platform.NUMBER,
     Platform.LIGHT,
-    Platform.SELECT,
 ]
 
 CONF_API_KEY = "api_key"

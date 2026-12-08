@@ -1,38 +1,25 @@
-"""Test the print file list, its entities and the job_queue action."""
+"""Test the list_files and job_queue actions."""
 
 import asyncio
-from datetime import timedelta
 from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 import voluptuous as vol
-from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
-from homeassistant.util import dt as dt_util
-from moonraker_api.const import WEBSOCKET_STATE_CONNECTED
-from pytest_homeassistant.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-    mock_restore_cache,
-)
+from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.moonraker import async_unload_entry
-from custom_components.moonraker.const import DOMAIN, METHODS, NOTIFY_FILELIST_CHANGED
-from custom_components.moonraker.files import REFRESH_COOLDOWN, parse_file_list
+from custom_components.moonraker.const import DOMAIN, METHODS
+from custom_components.moonraker.files import parse_file_list
 
 from .const import MOCK_CONFIG
 
 DIRECTORY = METHODS.SERVER_FILES_GET_DIRECTORY.value
-QUERY = METHODS.PRINTER_OBJECTS_QUERY.value
 STATUS = METHODS.SERVER_JOB_QUEUE_STATUS.value
 POST = METHODS.SERVER_JOB_QUEUE_POST_JOB.value
 DELETE = METHODS.SERVER_JOB_QUEUE_DELETE_JOB.value
 
-FILES_SENSOR = "sensor.mainsail_print_files"
-FILE_SELECT = "select.mainsail_print_file"
 QUEUE_SENSOR = "sensor.mainsail_jobs_in_queue"
-STORAGE_KEY = f"{DOMAIN}.files.test"
 
 LISTING = {
     "dirs": [{"dirname": ".thumbs"}],
@@ -59,7 +46,8 @@ class Printer:
     def __init__(self, response) -> None:
         """Init."""
         self.response = response
-        self.listing = LISTING
+        # Listing of each folder, by its path as Moonraker takes it
+        self.folders = {"gcodes": LISTING}
         self.jobs: list[dict] = []
         self.next_job = 1
         # Replaces Moonraker's answer to a queue status or change, when set
@@ -69,18 +57,17 @@ class Printer:
         self.calls = []
         # Seconds the queue status takes to arrive, to let calls overlap
         self.status_delay = 0.0
-        # Awaited during a file listing, to hold it while a test acts
-        self.listing_gate: asyncio.Event | None = None
 
     async def call_method(self, method, **kwargs):
         """Answer a call."""
         self.calls.append((method, kwargs))
         if method in self.fail:
             raise ConnectionError
-        if method == DIRECTORY and kwargs.get("path") == "gcodes":
-            if self.listing_gate is not None:
-                await self.listing_gate.wait()
-            return self.listing
+        if method == DIRECTORY and kwargs.get("path", "").startswith("gcodes"):
+            path = kwargs["path"]
+            if path not in self.folders:
+                return {"error": {"code": 404, "message": f"{path} does not exist"}}
+            return self.folders[path]
         if method == STATUS:
             jobs = [dict(job) for job in self.jobs]
             if self.status_delay:
@@ -155,6 +142,16 @@ def _queued(hass):
     return hass.states.get(QUEUE_SENSOR).attributes["jobs"]
 
 
+async def _list(hass, entry, **data):
+    return await hass.services.async_call(
+        DOMAIN,
+        "list_files",
+        {"device_id": _device_id(hass, entry), **data},
+        blocking=True,
+        return_response=True,
+    )
+
+
 def test_parse_file_list():
     """Files are kept newest first, with the useful details only."""
     assert parse_file_list(LISTING) == [
@@ -177,183 +174,6 @@ def test_parse_file_list():
 def test_parse_file_list_ignores_bad_entries(listing):
     """Malformed listings give no files instead of failing."""
     assert parse_file_list(listing) == []
-
-
-async def test_files_listed_at_setup(hass, printer):
-    """The sensor counts the files and the select offers them."""
-    await _setup(hass)
-
-    state = hass.states.get(FILES_SENSOR)
-    assert state.state == "2"
-    assert [f["filename"] for f in state.attributes["files"]] == [
-        "new.gcode.3mf",
-        "old.gcode",
-    ]
-    assert state.attributes["listed_at"]
-    select = hass.states.get(FILE_SELECT)
-    assert select.attributes["options"] == ["new.gcode.3mf", "old.gcode"]
-    assert select.state == "unknown"
-    assert printer.calls.count((DIRECTORY, {"path": "gcodes", "extended": True})) == 1
-
-
-@pytest.mark.parametrize(
-    "listing",
-    [
-        None,
-        {"dirs": []},
-        {"files": None},
-        {"error": {"code": 404, "message": "Not found"}},
-        {"files": [{}, {"filename": ""}, "x.gcode"]},
-    ],
-)
-async def test_unlisted_files_are_unavailable(hass, printer, listing):
-    """Without a listing yet, the file entities are unavailable."""
-    printer.listing = listing
-    await _setup(hass)
-
-    assert hass.states.get(FILES_SENSOR).state == "unavailable"
-    assert hass.states.get(FILE_SELECT).state == "unavailable"
-
-
-async def test_file_changes_refresh_the_list(hass, printer):
-    """A burst of file changes lists the files again, once after the cooldown."""
-    printer.fail.add(DIRECTORY)
-    _, coordinator = await _setup(hass)
-    assert hass.states.get(FILES_SENSOR).state == "unavailable"
-
-    printer.fail.clear()
-    # Let the cooldown after the listing at setup end
-    async_fire_time_changed(
-        hass, dt_util.utcnow() + timedelta(seconds=REFRESH_COOLDOWN + 1)
-    )
-    await hass.async_block_till_done(wait_background_tasks=True)
-    for _ in range(3):
-        await coordinator.moonraker.on_notification(NOTIFY_FILELIST_CHANGED, [{}])
-    await hass.async_block_till_done(wait_background_tasks=True)
-    assert hass.states.get(FILES_SENSOR).state == "2"
-
-    printer.listing = {"files": [{"filename": "only.gcode", "modified": 1.0}]}
-    async_fire_time_changed(
-        hass, dt_util.utcnow() + timedelta(seconds=2 * REFRESH_COOLDOWN + 2)
-    )
-    await hass.async_block_till_done(wait_background_tasks=True)
-    assert hass.states.get(FILES_SENSOR).state == "1"
-    # One listing at setup (failed), one for the first change, one for the rest
-    assert printer.count(DIRECTORY) == 3
-
-
-async def test_reconnect_refreshes_the_list(hass, printer):
-    """Files can change while the printer is off or disconnected."""
-    _, coordinator = await _setup(hass)
-    printer.listing = {"files": []}
-
-    await coordinator.moonraker.state_changed(WEBSOCKET_STATE_CONNECTED)
-    # Just after setup, the refresh waits for the cooldown
-    async_fire_time_changed(
-        hass, dt_util.utcnow() + timedelta(seconds=REFRESH_COOLDOWN + 1)
-    )
-    await hass.async_block_till_done(wait_background_tasks=True)
-
-    assert hass.states.get(FILES_SENSOR).state == "0"
-
-
-async def test_list_kept_while_printer_is_off(hass, printer):
-    """The last list stays available when the printer can't be reached."""
-    _, coordinator = await _setup(hass)
-
-    printer.fail.update({QUERY, DIRECTORY})
-    await coordinator.async_refresh()
-    await coordinator.files.async_refresh()
-    await hass.async_block_till_done()
-
-    assert not coordinator.last_update_success
-    assert hass.states.get(FILES_SENSOR).state == "2"
-    assert hass.states.get(FILE_SELECT).attributes["options"] == [
-        "new.gcode.3mf",
-        "old.gcode",
-    ]
-
-
-async def test_saved_list_used_until_the_printer_answers(hass, printer, hass_storage):
-    """After a restart, the saved list is shown until the files can be listed."""
-    hass_storage[STORAGE_KEY] = {
-        "version": 1,
-        "minor_version": 1,
-        "key": STORAGE_KEY,
-        "data": {
-            "files": [{"filename": "saved.gcode"}, "junk", {"filename": None}],
-            "updated": "2026-12-08T10:00:00+00:00",
-        },
-    }
-    printer.fail.add(DIRECTORY)
-    await _setup(hass)
-
-    state = hass.states.get(FILES_SENSOR)
-    assert state.state == "1"
-    assert state.attributes["listed_at"] == "2026-12-08T10:00:00+00:00"
-
-
-@pytest.mark.parametrize(
-    "data", [None, "junk", {"files": "junk", "updated": "not a date"}, {"updated": 1}]
-)
-async def test_bad_saved_list_is_ignored(hass, printer, hass_storage, data):
-    """A saved list that can't be read counts as no list."""
-    hass_storage[STORAGE_KEY] = {
-        "version": 1,
-        "minor_version": 1,
-        "key": STORAGE_KEY,
-        "data": data,
-    }
-    printer.fail.add(DIRECTORY)
-    await _setup(hass)
-
-    assert hass.states.get(FILES_SENSOR).state == "unavailable"
-
-
-async def test_list_is_saved_and_removed_with_the_entry(hass, printer, hass_storage):
-    """The list is saved for restarts, and deleted with the entry."""
-    entry, _ = await _setup(hass)
-    saved = hass_storage[STORAGE_KEY]["data"]
-    assert [f["filename"] for f in saved["files"]] == ["new.gcode.3mf", "old.gcode"]
-    assert saved["updated"]
-
-    assert await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
-    assert STORAGE_KEY not in hass_storage
-
-
-async def test_unload_stops_following_the_list(hass, printer):
-    """Unloaded entities no longer follow the list."""
-    entry, coordinator = await _setup(hass)
-    assert await async_unload_entry(hass, entry)
-
-    assert coordinator.files._listeners == []
-
-
-async def test_select_remembers_a_listed_file(hass, printer):
-    """A chosen file is shown while it is still on the printer."""
-    _, coordinator = await _setup(hass)
-
-    await hass.services.async_call(
-        "select",
-        "select_option",
-        {"entity_id": FILE_SELECT, "option": "old.gcode"},
-        blocking=True,
-    )
-    assert hass.states.get(FILE_SELECT).state == "old.gcode"
-
-    printer.listing = {"files": [{"filename": "new.gcode.3mf"}]}
-    await coordinator.files.async_refresh()
-    await hass.async_block_till_done()
-    assert hass.states.get(FILE_SELECT).state == "unknown"
-
-
-async def test_select_restores_its_choice(hass, printer):
-    """The chosen file survives a restart."""
-    mock_restore_cache(hass, [State(FILE_SELECT, "old.gcode")])
-    await _setup(hass)
-
-    assert hass.states.get(FILE_SELECT).state == "old.gcode"
 
 
 async def test_queue_add(hass, printer):
@@ -560,34 +380,6 @@ def test_parse_file_list_with_unusable_times():
     assert all("modified" not in f for f in files[1:])
 
 
-async def test_malformed_listing_keeps_the_list(hass, printer):
-    """A listing that isn't a file list doesn't replace the files."""
-    _, coordinator = await _setup(hass)
-
-    printer.listing = {"files": "junk"}
-    assert not await coordinator.files.async_refresh()
-
-    assert hass.states.get(FILES_SENSOR).state == "2"
-    assert coordinator.files.stale
-
-
-async def test_failed_listing_is_retried_after_a_poll(hass, printer):
-    """A listing that failed is tried again once a poll succeeds."""
-    printer.fail.add(DIRECTORY)
-    _, coordinator = await _setup(hass)
-    assert hass.states.get(FILES_SENSOR).state == "unavailable"
-
-    printer.fail.clear()
-    async_fire_time_changed(
-        hass, dt_util.utcnow() + timedelta(seconds=REFRESH_COOLDOWN + 1)
-    )
-    await coordinator.async_refresh()
-    await hass.async_block_till_done(wait_background_tasks=True)
-
-    assert hass.states.get(FILES_SENSOR).state == "2"
-    assert not coordinator.files.stale
-
-
 def test_only_hidden_files_is_an_empty_list():
     """A folder with only hidden files has no print files."""
     assert parse_file_list({"files": [{"filename": ".hidden"}]}) == []
@@ -630,54 +422,131 @@ def test_parse_file_list_dates_and_sorting():
     ]
 
 
-async def test_listing_after_unload_is_ignored(hass, printer, hass_storage):
-    """A listing that ends after the entry unloads changes and saves nothing."""
-    entry, coordinator = await _setup(hass)
-    files = coordinator.files
-    hass_storage.pop(STORAGE_KEY, None)
-    printer.listing = {"files": []}
-    printer.listing_gate = asyncio.Event()
+async def test_list_files(hass, printer):
+    """The top of gcodes is listed, newest first, with its subfolders."""
+    entry, _ = await _setup(hass)
+    printer.calls.clear()
 
-    refresh = hass.async_create_task(files.async_refresh())
-    await asyncio.sleep(0)
-    unload = hass.async_create_task(async_unload_entry(hass, entry))
-    for _ in range(100):
-        if files._closed:
-            break
-        await asyncio.sleep(0.01)
-    # The unload has stopped the list and waits for the running listing
-    assert files._closed
-    await asyncio.sleep(0.05)
-    assert not unload.done()
-    printer.listing_gate.set()
+    response = await _list(hass, entry)
 
-    assert not await refresh
-    assert await unload
-    assert len(files.files) == 2
-    assert STORAGE_KEY not in hass_storage
+    assert response == {
+        "files": parse_file_list(LISTING),
+        "folders": [],
+    }
+    assert printer.calls == [(DIRECTORY, {"path": "gcodes", "extended": True})]
 
 
-async def test_failed_save_still_updates_the_entities(hass, printer):
-    """The entities show the new list even if it can't be saved."""
-    _, coordinator = await _setup(hass)
-    printer.listing = {"files": [{"filename": "only.gcode"}]}
+async def test_files_are_not_listed_without_the_action(hass, printer):
+    """Setting up the printer doesn't list its files."""
+    await _setup(hass)
 
-    with patch(
-        "homeassistant.helpers.storage.Store.async_save", side_effect=OSError("full")
+    assert printer.count(DIRECTORY) == 0
+
+
+FOLDERS = {
+    "gcodes": {
+        "dirs": [{"dirname": "parts"}, {"dirname": ".thumbs"}, {"x": 1}, "junk"],
+        "files": [{"filename": "top.gcode", "modified": 1000.0}],
+    },
+    "gcodes/parts": {
+        "dirs": [{"dirname": "old"}],
+        "files": [
+            {"filename": "bracket.gcode", "modified": 3000.0, "size": 5},
+            {"filename": ".hidden.gcode", "modified": 4000.0},
+            {"filename": ""},
+            {"modified": 5000.0},
+            "junk",
+        ],
+    },
+    "gcodes/parts/old": {"files": [{"filename": "v1.gcode", "modified": 2000.0}]},
+}
+
+
+@pytest.mark.parametrize("path", ["parts", "/parts/"])
+async def test_list_files_in_a_folder(hass, printer, path):
+    """A folder's files include the folder in their name."""
+    entry, _ = await _setup(hass)
+    printer.folders = FOLDERS
+
+    response = await _list(hass, entry, path=path)
+
+    assert response == {
+        "files": [
+            {
+                "filename": "parts/bracket.gcode",
+                "modified": "1970-01-01T00:50:00+00:00",
+                "size": 5,
+            }
+        ],
+        "folders": ["parts/old"],
+    }
+
+
+async def test_list_files_recursive(hass, printer):
+    """With subfolders, every file is listed, newest first across folders."""
+    entry, _ = await _setup(hass)
+    printer.folders = FOLDERS
+
+    response = await _list(hass, entry, recursive=True)
+
+    assert [f["filename"] for f in response["files"]] == [
+        "parts/bracket.gcode",
+        "parts/old/v1.gcode",
+        "top.gcode",
+    ]
+    assert response["folders"] == ["parts", "parts/old"]
+
+
+@pytest.mark.parametrize(
+    ("folders", "fail", "message"),
+    [
+        ({}, False, "gcodes/missing does not exist"),
+        ({"gcodes/missing": None}, False, "unexpected answer"),
+        ({"gcodes/missing": {"files": "x"}}, False, "unexpected answer"),
+        ({}, True, "no answer"),
+    ],
+)
+async def test_list_files_reports_failures(hass, printer, folders, fail, message):
+    """A folder that can't be listed fails the action with the reason."""
+    entry, _ = await _setup(hass)
+    printer.folders = folders
+    if fail:
+        printer.fail.add(DIRECTORY)
+
+    with (
+        patch(
+            "custom_components.moonraker._async_is_tcp_reachable",
+            new_callable=AsyncMock,
+            return_value=True,
+        ),
+        pytest.raises(
+            HomeAssistantError,
+            match=f"^Could not list the files in missing on mainsail: {message}$",
+        ),
     ):
-        assert await coordinator.files.async_refresh()
-
-    assert hass.states.get(FILES_SENSOR).state == "1"
+        await _list(hass, entry, path="missing")
 
 
-async def test_listener_can_be_removed(hass, printer):
-    """A removed listener isn't called again."""
-    _, coordinator = await _setup(hass)
-    calls = []
-    remove = coordinator.files.async_add_listener(lambda: calls.append(1))
+async def test_list_files_failure_names_gcodes(hass, printer):
+    """A failure at the top of gcodes names it."""
+    entry, _ = await _setup(hass)
+    printer.folders = {}
 
-    remove()
-    remove()
-    await coordinator.files.async_refresh()
+    with pytest.raises(
+        HomeAssistantError, match="^Could not list the files in gcodes on mainsail: "
+    ):
+        await _list(hass, entry)
 
-    assert calls == []
+
+async def test_list_files_needs_one_printer(hass, printer):
+    """The action lists the files of one printer."""
+    await _setup(hass)
+
+    with pytest.raises(HomeAssistantError, match="Choose one loaded Moonraker printer"):
+        await hass.services.async_call(
+            DOMAIN,
+            "list_files",
+            {"device_id": "unknown"},
+            blocking=True,
+            return_response=True,
+        )
