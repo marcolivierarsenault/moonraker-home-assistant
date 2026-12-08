@@ -234,3 +234,5 @@ Moonraker keeps the queue in memory only, so it is empty again after the printer
          entity_id: button.my_printer_start_print_from_queue
 
 Nobody checks that the bed is clear before an unattended print starts.
+
+The printer starts a queued file with its current settings. On a printer with a multi-material unit, such as a QIDI Box, the filament or slot for each tool is whatever was last set on the printer, not something the file chooses, so set it on the printer before queueing. On a QIDI Q2 the mapping is saved as ``value_t0``, ``value_t1`` and so on, so an automation can also set it with the **G-code** action (``moonraker.send_gcode``) while the printer is idle, for example ``SAVE_VARIABLE VARIABLE=value_t0 VALUE='"slot2"'`` to feed tool 0 from slot 2.
