@@ -66,14 +66,14 @@ def _nonblank(value: str) -> str:
     return value
 
 
-# Only checks the filename: Home Assistant adds the action's target fields
-START_PRINT_SCHEMA = vol.Schema(
-    {vol.Required("filename"): vol.All(cv.string, _nonblank)},
+# Only checks its own fields: Home Assistant adds the action's target fields
+JOB_QUEUE_SCHEMA = vol.Schema(
+    {
+        vol.Required("action"): vol.In(["add", "remove"]),
+        vol.Required("filename"): vol.All(cv.string, _nonblank),
+    },
     extra=vol.ALLOW_EXTRA,
 )
-
-# Print states in which a new print can't start
-_BUSY_PRINT_STATES = {PRINTSTATES.PRINTING.value, PRINTSTATES.PAUSED.value}
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -301,55 +301,58 @@ async def _async_send_gcode(
         task.result()
 
 
-async def _async_start_print(coordinator, name: str, filename: str) -> None:
-    """Start printing a file, if the printer is ready and not printing.
+async def _async_change_queue(coordinator, name: str, action: str, filename: str):
+    """Add a file to the printer's job queue, or remove it.
 
-    Starts on one printer run one at a time, so a second start sees the first
-    one's print and is refused.
+    Changes on one printer run one at a time, so two removes of the same file
+    remove two jobs instead of the same one twice.
     """
-    async with coordinator.start_print_lock:
-        await _async_start_print_now(coordinator, name, filename)
+    async with coordinator.queue_lock:
+        if action == "add":
+            await _async_queue_call(
+                coordinator,
+                METHODS.SERVER_JOB_QUEUE_POST_JOB,
+                {"filenames": [filename], "reset": False},
+                f"Could not add {filename} to the queue on {name}",
+            )
+        else:
+            job_id = await _async_queued_job_id(coordinator, name, filename)
+            await _async_queue_call(
+                coordinator,
+                METHODS.SERVER_JOB_QUEUE_DELETE_JOB,
+                {"job_ids": [job_id]},
+                f"Could not remove {filename} from the queue on {name}",
+            )
+    await coordinator.async_refresh()
 
 
-async def _async_start_print_now(coordinator, name: str, filename: str) -> None:
-    """Check the printer's live state, then start the print."""
+async def _async_queue_call(
+    coordinator, method: METHODS, params: dict, failure: str
+) -> None:
+    """Send a queue change, saying what failed if Moonraker refuses it."""
     try:
-        info = await coordinator.async_fetch_data(METHODS.PRINTER_INFO, quiet=True)
-        query = await coordinator.async_fetch_data(
-            METHODS.PRINTER_OBJECTS_QUERY,
-            {OBJ: {"print_stats": ["state"]}},
-            quiet=True,
+        await coordinator.async_send_data(method, params)
+    except HomeAssistantError as err:
+        raise HomeAssistantError(
+            f"{failure}: {str(err) or 'could not send the command'}"
+        ) from err
+
+
+async def _async_queued_job_id(coordinator, name: str, filename: str) -> str:
+    """Return the id of the first queued job for a file."""
+    try:
+        queue = await coordinator.async_fetch_data(
+            METHODS.SERVER_JOB_QUEUE_STATUS, quiet=True
         )
     except UpdateFailed as err:
         raise HomeAssistantError(f"Could not reach {name}") from err
-
-    klippy_state = info.get("state") if isinstance(info, dict) else None
-    if klippy_state != "ready":
-        message = info.get("state_message") if isinstance(info, dict) else None
-        detail = (
-            f": {message.strip()}"
-            if isinstance(message, str) and message.strip()
-            else ""
-        )
-        raise HomeAssistantError(f"{name} is not ready ({klippy_state}){detail}")
-
-    status = query.get("status") if isinstance(query, dict) else None
-    print_stats = status.get("print_stats") if isinstance(status, dict) else None
-    print_state = print_stats.get("state") if isinstance(print_stats, dict) else None
-    if not isinstance(print_state, str) or not print_state:
-        raise HomeAssistantError(f"Could not read the print state of {name}")
-    if print_state in _BUSY_PRINT_STATES:
-        raise HomeAssistantError(f"{name} already has a {print_state} print")
-
-    try:
-        await coordinator.async_send_data(
-            METHODS.PRINTER_PRINT_START, {"filename": filename}
-        )
-    except HomeAssistantError as err:
-        raise HomeAssistantError(
-            f"Could not start {filename} on {name}: "
-            f"{str(err) or 'could not send the command'}"
-        ) from err
+    jobs = queue.get("queued_jobs") if isinstance(queue, dict) else None
+    for job in jobs if isinstance(jobs, list) else ():
+        if isinstance(job, dict) and job.get("filename") == filename:
+            job_id = job.get("job_id")
+            if isinstance(job_id, str) and job_id:
+                return job_id
+    raise HomeAssistantError(f"{filename} is not in the queue on {name}")
 
 
 async def _async_send_gcode_to_printers(
@@ -548,16 +551,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         DOMAIN, "send_gcode", send_gcode_service, schema=SEND_GCODE_SCHEMA
     )
 
-    async def start_print_service(service_call):
-        """Start printing a file that is on the printer."""
+    async def job_queue_service(service_call):
+        """Add a file to a printer's job queue, or remove it."""
         targets = _resolve_printers(hass, service_call.data["device_id"])
         if len(targets) != 1:
             raise HomeAssistantError("Choose one loaded Moonraker printer")
         coordinator, name = targets[0]
-        await _async_start_print(coordinator, name, service_call.data["filename"])
+        await _async_change_queue(
+            coordinator,
+            name,
+            service_call.data["action"],
+            service_call.data["filename"],
+        )
 
     hass.services.async_register(
-        DOMAIN, "start_print", start_print_service, schema=START_PRINT_SCHEMA
+        DOMAIN, "job_queue", job_queue_service, schema=JOB_QUEUE_SCHEMA
     )
 
     return True
@@ -763,8 +771,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._file_details_for: tuple[str, str | None] | None = None
         # Print files on the printer, kept while it is off
         self.files = PrintFileList(hass, self)
-        # Lets one start_print action at a time check the state and start.
-        self.start_print_lock = asyncio.Lock()
+        # Lets one job_queue action at a time read and change the queue.
+        self.queue_lock = asyncio.Lock()
         client.notification_handler = self._async_handle_notification
         # A new websocket has no subscription.
         client.connected_handler = self._async_websocket_connected

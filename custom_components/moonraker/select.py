@@ -14,9 +14,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class PrintFileSelect(PrintFileListEntity, SelectEntity, RestoreEntity):
-    """Choose one of the print files, for example to start it from an automation.
+    """Choose one of the print files, for example to queue it from an automation.
 
-    Choosing a file only remembers it; the moonraker.start_print action starts
+    Choosing a file only remembers it; the moonraker.job_queue action queues
     it.
     """
 

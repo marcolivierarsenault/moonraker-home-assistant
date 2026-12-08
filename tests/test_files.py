@@ -1,7 +1,6 @@
-"""Test the print file list, its entities and the start_print action."""
+"""Test the print file list, its entities and the job_queue action."""
 
 import asyncio
-import re
 from datetime import timedelta
 from unittest.mock import AsyncMock, PropertyMock, patch
 
@@ -25,12 +24,14 @@ from custom_components.moonraker.files import REFRESH_COOLDOWN, parse_file_list
 from .const import MOCK_CONFIG
 
 DIRECTORY = METHODS.SERVER_FILES_GET_DIRECTORY.value
-INFO = METHODS.PRINTER_INFO.value
 QUERY = METHODS.PRINTER_OBJECTS_QUERY.value
-START = METHODS.PRINTER_PRINT_START.value
+STATUS = METHODS.SERVER_JOB_QUEUE_STATUS.value
+POST = METHODS.SERVER_JOB_QUEUE_POST_JOB.value
+DELETE = METHODS.SERVER_JOB_QUEUE_DELETE_JOB.value
 
 FILES_SENSOR = "sensor.mainsail_print_files"
 FILE_SELECT = "select.mainsail_print_file"
+QUEUE_SENSOR = "sensor.mainsail_jobs_in_queue"
 STORAGE_KEY = f"{DOMAIN}.files.test"
 
 LISTING = {
@@ -59,13 +60,15 @@ class Printer:
         """Init."""
         self.response = response
         self.listing = LISTING
-        self.info = {**response, "state": "ready", "state_message": "Printer is ready"}
-        self.print_state = "standby"
-        self.start_result = "ok"
+        self.jobs: list[dict] = []
+        self.next_job = 1
+        # Replaces Moonraker's answer to a queue status or change, when set
+        self.status_result = None
+        self.change_result = None
         self.fail: set[str] = set()
         self.calls = []
-        # Seconds the print state takes to arrive, to let calls overlap
-        self.state_delay = 0.0
+        # Seconds the queue status takes to arrive, to let calls overlap
+        self.status_delay = 0.0
         # Awaited during a file listing, to hold it while a test acts
         self.listing_gate: asyncio.Event | None = None
 
@@ -78,17 +81,28 @@ class Printer:
             if self.listing_gate is not None:
                 await self.listing_gate.wait()
             return self.listing
-        if method == INFO:
-            return self.info
-        if method == QUERY and kwargs.get("objects") == {"print_stats": ["state"]}:
-            state = self.print_state
-            if self.state_delay:
-                await asyncio.sleep(self.state_delay)
-            return {"status": {"print_stats": {"state": state}}}
-        if method == START:
-            if self.start_result == "ok":
-                self.print_state = "printing"
-            return self.start_result
+        if method == STATUS:
+            jobs = [dict(job) for job in self.jobs]
+            if self.status_delay:
+                await asyncio.sleep(self.status_delay)
+            if self.status_result is not None:
+                return self.status_result
+            return {"queued_jobs": jobs, "queue_state": "paused"}
+        if method in (POST, DELETE) and self.change_result is not None:
+            return self.change_result
+        if method == POST:
+            for filename in kwargs["filenames"]:
+                self.jobs.append(
+                    {"filename": filename, "job_id": f"{self.next_job:04}"}
+                )
+                self.next_job += 1
+            return {"queued_jobs": self.jobs, "queue_state": "paused"}
+        if method == DELETE:
+            known = {job["job_id"] for job in self.jobs}
+            if not set(kwargs["job_ids"]) <= known:
+                return {"error": {"code": 400, "message": "Invalid job id"}}
+            self.jobs = [j for j in self.jobs if j["job_id"] not in kwargs["job_ids"]]
+            return {"queued_jobs": self.jobs, "queue_state": "paused"}
         return self.response
 
     def count(self, method):
@@ -127,13 +141,18 @@ def _device_id(hass, entry):
     return dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)[0].id
 
 
-async def _start(hass, entry, filename="new.gcode.3mf"):
+async def _queue(hass, entry, action, filename="new.gcode.3mf"):
     await hass.services.async_call(
         DOMAIN,
-        "start_print",
-        {"device_id": _device_id(hass, entry), "filename": filename},
+        "job_queue",
+        {"device_id": _device_id(hass, entry), "action": action, "filename": filename},
         blocking=True,
     )
+    await hass.async_block_till_done()
+
+
+def _queued(hass):
+    return hass.states.get(QUEUE_SENSOR).attributes["jobs"]
 
 
 def test_parse_file_list():
@@ -337,104 +356,77 @@ async def test_select_restores_its_choice(hass, printer):
     assert hass.states.get(FILE_SELECT).state == "old.gcode"
 
 
-async def test_start_print(hass, printer):
-    """A ready, idle printer starts the file."""
+async def test_queue_add(hass, printer):
+    """A file is added to the end of the queue, and the queue sensor follows."""
     entry, _ = await _setup(hass)
+    await _queue(hass, entry, "add", "old.gcode")
     printer.calls.clear()
 
-    await _start(hass, entry)
+    await _queue(hass, entry, "add")
 
-    assert (START, {"filename": "new.gcode.3mf"}) in printer.calls
+    assert (POST, {"filenames": ["new.gcode.3mf"], "reset": False}) in printer.calls
+    assert hass.states.get(QUEUE_SENSOR).state == "2"
+    assert _queued(hass) == ["old.gcode", "new.gcode.3mf"]
+
+
+async def test_queue_remove_takes_the_first_job(hass, printer):
+    """Removing a file queued twice leaves its later job."""
+    entry, _ = await _setup(hass)
+    for filename in ("a.gcode", "b.gcode", "a.gcode"):
+        await _queue(hass, entry, "add", filename)
+
+    await _queue(hass, entry, "remove", "a.gcode")
+
+    assert (DELETE, {"job_ids": ["0001"]}) in printer.calls
+    assert _queued(hass) == ["b.gcode", "a.gcode"]
 
 
 @pytest.mark.parametrize(
-    ("info", "message"),
+    "status",
     [
-        (
-            {"state": "shutdown", "state_message": " MCU shutdown \n"},
-            "mainsail is not ready (shutdown): MCU shutdown",
-        ),
-        ({"state": "startup"}, "mainsail is not ready (startup)"),
-        ("junk", "mainsail is not ready (None)"),
+        None,
+        {"queued_jobs": "a.gcode"},
+        {"queued_jobs": ["a.gcode", {"filename": "b.gcode", "job_id": "1"}]},
+        {
+            "queued_jobs": [
+                {"filename": "a.gcode"},
+                {"filename": "a.gcode", "job_id": ""},
+            ]
+        },
     ],
 )
-async def test_start_print_needs_klipper_ready(hass, printer, info, message):
-    """Klipper must be ready to print."""
+async def test_queue_remove_needs_a_queued_job(hass, printer, status):
+    """Removing a file that has no usable queued job fails, and sends nothing."""
     entry, _ = await _setup(hass)
-    printer.info = info
-
-    with pytest.raises(HomeAssistantError, match=f"^{re.escape(message)}$"):
-        await _start(hass, entry)
-    assert printer.count(START) == 0
-
-
-@pytest.mark.parametrize("print_state", ["printing", "paused"])
-async def test_start_print_refuses_while_printing(hass, printer, print_state):
-    """A print that is running or paused isn't replaced."""
-    entry, _ = await _setup(hass)
-    printer.print_state = print_state
+    printer.status_result = status
 
     with pytest.raises(
-        HomeAssistantError, match=f"mainsail already has a {print_state} print"
+        HomeAssistantError, match="^a.gcode is not in the queue on mainsail$"
     ):
-        await _start(hass, entry)
-    assert printer.count(START) == 0
+        await _queue(hass, entry, "remove", "a.gcode")
+    assert printer.count(DELETE) == 0
 
 
-async def test_start_print_after_a_failed_poll(hass, printer):
-    """The printer's live answers decide, not the last poll."""
-    entry, coordinator = await _setup(hass)
-    coordinator.last_update_success = False
-
-    await _start(hass, entry)
-
-    assert printer.count(START) == 1
-
-
-@pytest.mark.parametrize(
-    "query", [None, {"status": None}, {"status": {"print_stats": "x"}}, {}]
-)
-async def test_start_print_needs_the_print_state(hass, printer, query):
-    """Without a print state, the printer may be busy, so nothing starts."""
+async def test_simultaneous_removes_remove_two_jobs(hass, printer):
+    """Two removes at once each remove a job, not the same one twice."""
     entry, _ = await _setup(hass)
-    original = printer.call_method
+    await _queue(hass, entry, "add", "a.gcode")
+    await _queue(hass, entry, "add", "a.gcode")
+    # Without the lock, both removes would read the queue before either changes it
+    printer.status_delay = 0.05
 
-    async def call_method(method, **kwargs):
-        if method == QUERY and kwargs.get("objects") == {"print_stats": ["state"]}:
-            return query
-        return await original(method, **kwargs)
-
-    printer.call_method = call_method
-    with (
-        patch("moonraker_api.MoonrakerClient.call_method", side_effect=call_method),
-        pytest.raises(
-            HomeAssistantError, match="Could not read the print state of mainsail"
-        ),
-    ):
-        await _start(hass, entry)
-    assert printer.count(START) == 0
-
-
-async def test_simultaneous_starts_start_one_print(hass, printer):
-    """Two starts at once: the second sees the first one's print."""
-    entry, _ = await _setup(hass)
-    # Without the lock, the second start would pass its checks meanwhile
-    printer.state_delay = 0.05
-
-    results = await asyncio.gather(
-        _start(hass, entry), _start(hass, entry), return_exceptions=True
+    await asyncio.gather(
+        _queue(hass, entry, "remove", "a.gcode"),
+        _queue(hass, entry, "remove", "a.gcode"),
     )
 
-    assert printer.count(START) == 1
-    errors = [r for r in results if isinstance(r, Exception)]
-    assert len(errors) == 1
-    assert str(errors[0]) == "mainsail already has a printing print"
+    assert printer.jobs == []
 
 
-async def test_start_print_reports_unreachable_printer(hass, printer):
-    """The printer must answer the readiness checks."""
+async def test_queue_remove_reports_unreachable_printer(hass, printer):
+    """The printer must answer to find the job to remove."""
     entry, _ = await _setup(hass)
-    printer.fail.add(INFO)
+    printer.fail.add(STATUS)
 
     with (
         patch(
@@ -442,44 +434,78 @@ async def test_start_print_reports_unreachable_printer(hass, printer):
             new_callable=AsyncMock,
             return_value=True,
         ),
-        pytest.raises(HomeAssistantError, match="Could not reach mainsail"),
+        pytest.raises(HomeAssistantError, match="^Could not reach mainsail$"),
     ):
-        await _start(hass, entry)
+        await _queue(hass, entry, "remove", "a.gcode")
 
 
 @pytest.mark.parametrize(
-    ("result", "message"),
+    ("action", "result", "message"),
     [
         (
+            "add",
             {"error": {"code": 400, "message": "File does not exist"}},
-            "Could not start x.gcode on mainsail: File does not exist",
+            "Could not add x.gcode to the queue on mainsail: File does not exist",
         ),
-        (ConnectionError(), "Could not start x.gcode on mainsail: could not send"),
+        (
+            "add",
+            ConnectionError(),
+            "Could not add x.gcode to the queue on mainsail: could not send",
+        ),
+        (
+            "remove",
+            {"error": {"code": 400, "message": "Invalid job id"}},
+            "Could not remove x.gcode from the queue on mainsail: Invalid job id",
+        ),
     ],
 )
-async def test_start_print_reports_moonraker_error(hass, printer, result, message):
-    """Moonraker's reason for refusing the print is shown."""
+async def test_queue_reports_moonraker_error(hass, printer, action, result, message):
+    """Moonraker's reason for refusing a queue change is shown."""
     entry, _ = await _setup(hass)
+    printer.jobs = [{"filename": "x.gcode", "job_id": "0009"}]
     if isinstance(result, Exception):
-        printer.fail.add(START)
+        printer.fail.add(POST)
     else:
-        printer.start_result = result
+        printer.change_result = result
 
     with pytest.raises(HomeAssistantError, match=message):
-        await _start(hass, entry, "x.gcode")
+        await _queue(hass, entry, action, "x.gcode")
 
 
-async def test_start_print_needs_one_printer(hass, printer):
-    """The action starts one print on one printer."""
+async def test_queue_needs_one_printer(hass, printer):
+    """The action changes the queue of one printer."""
     await _setup(hass)
 
     with pytest.raises(HomeAssistantError, match="Choose one loaded Moonraker printer"):
         await hass.services.async_call(
             DOMAIN,
-            "start_print",
-            {"device_id": "unknown", "filename": "a.gcode"},
+            "job_queue",
+            {"device_id": "unknown", "action": "add", "filename": "a.gcode"},
             blocking=True,
         )
+
+
+async def test_queue_needs_a_known_action(hass, printer):
+    """Only add and remove are accepted."""
+    entry, _ = await _setup(hass)
+
+    with pytest.raises(vol.Invalid):
+        await _queue(hass, entry, "start", "a.gcode")
+    assert printer.count(POST) == printer.count(DELETE) == 0
+
+
+async def test_queue_sensor_skips_unusable_jobs(hass, printer):
+    """Queued jobs without a filename aren't listed."""
+    _, coordinator = await _setup(hass)
+    printer.status_result = {
+        "queued_jobs": ["x", {"filename": 5}, {"filename": "a.gcode"}],
+        "queue_state": "ready",
+    }
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert _queued(hass) == ["a.gcode"]
 
 
 def test_parse_file_list_with_unusable_times():
@@ -543,9 +569,9 @@ async def test_filename_kept_as_given(hass, printer):
     """Spaces around a filename are part of it."""
     entry, _ = await _setup(hass)
 
-    await _start(hass, entry, " spaced.gcode ")
+    await _queue(hass, entry, "add", " spaced.gcode ")
 
-    assert (START, {"filename": " spaced.gcode "}) in printer.calls
+    assert (POST, {"filenames": [" spaced.gcode "], "reset": False}) in printer.calls
 
 
 async def test_blank_filename_is_refused(hass, printer):
@@ -553,8 +579,8 @@ async def test_blank_filename_is_refused(hass, printer):
     entry, _ = await _setup(hass)
 
     with pytest.raises(vol.Invalid):
-        await _start(hass, entry, "   ")
-    assert printer.count(START) == 0
+        await _queue(hass, entry, "add", "   ")
+    assert printer.count(POST) == 0
 
 
 def test_parse_file_list_dates_and_sorting():

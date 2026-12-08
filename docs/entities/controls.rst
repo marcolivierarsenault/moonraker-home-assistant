@@ -166,9 +166,10 @@ List of actions available to send command to the printer.
     - | **Target**: (DEVICE) Moonraker device to send the command to.
       | **G-Code**: Select the GCode command you want to send
       | **Wait**: Wait for the command to finish (default on)
-  * - Start print
-    - Start printing a file that is on the printer.
-    - | **Target**: (DEVICE) Moonraker device that should print.
+  * - Job queue
+    - Add a file that is on the printer to Moonraker's job queue, or remove it.
+    - | **Target**: (DEVICE) Moonraker device whose queue to change.
+      | **Action**: ``add`` puts the file at the end of the queue; ``remove`` takes out its first queued job.
       | **File**: Name of the file in the printer's ``gcodes`` folder, as the **Print Files** sensor lists it. Files in subfolders include the folder, for example ``parts/bracket.gcode``.
 
 If the printer rejects a command, for example because Klipper reports ``Must home axis first``, the action fails and shows Klipper's message. An automation or script stops at that step unless the step sets ``continue_on_error: true``.
@@ -179,12 +180,12 @@ When several printers are selected, every printer still receives the command, an
 
 Buttons, numbers, switches and lights report a rejected command in the same way. Numbers, switches and lights keep showing their previous value.
 
-Start print
+Job queue
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The **Start print** action (``moonraker.start_print``) first checks that the printer is reachable, that Klipper is ready and that no print is running or paused, and fails with the reason if not. Otherwise it starts the file, as the printer's own interface would, so the printer runs its usual start macro. Moonraker's reason for refusing a print, such as a file that doesn't exist, fails the action too.
+The **Job queue** action (``moonraker.job_queue``) changes Moonraker's job queue, and the **Start Print from Queue** button starts it. The printer then prints the queued files one after another, as it would when the queue is started from its own interface, so it runs its usual start macro for each. Moonraker's reason for refusing a change, such as a file that doesn't exist, fails the action, and removing a file that isn't queued fails too. The **Jobs in queue** sensor's ``jobs`` attribute lists the queued files.
 
-For example, to print the file chosen in the **Print File** select at 3:00:
+Moonraker keeps the queue in memory only, so it is empty again after the printer or Moonraker restarts. To print later, choose the file in the **Print File** select (it keeps its choice), and queue it once the printer is on. For example, to print the chosen file at 3:00 on a printer that is already on:
 
 .. code-block:: yaml
 
@@ -192,10 +193,14 @@ For example, to print the file chosen in the **Print File** select at 3:00:
      - trigger: time
        at: "03:00:00"
    actions:
-     - action: moonraker.start_print
+     - action: moonraker.job_queue
        data:
          device_id: YOUR_PRINTER_DEVICE_ID
+         action: add
          filename: "{{ states('select.my_printer_print_file') }}"
+     - action: button.press
+       target:
+         entity_id: button.my_printer_start_print_from_queue
 
 Nobody checks that the bed is clear before an unattended print starts.
 
@@ -210,7 +215,7 @@ Print files
   * - Print Files (sensor)
     - The number of files at the top level of the printer's ``gcodes`` folder. Its ``files`` attribute lists them, newest first, with the details Moonraker has for each: ``modified``, ``size``, ``estimated_time`` (seconds), ``filament_total`` (mm), ``filament_weight_total`` (g), ``filament_type``, ``filament_name`` and ``slicer``. ``listed_at`` is when the list was read from the printer.
   * - Print File (select)
-    - Choose one of the files, for example for an automation that starts it with the **Start print** action. Choosing a file doesn't start it.
+    - Choose one of the files, for example for an automation that queues it with the **Job queue** action. Choosing a file doesn't start it.
 
 The list is read when the integration loads, when Moonraker reports a file change and when the integration reconnects to the printer. It is saved, so both entities keep showing the last list while the printer is off. The ``files`` attribute isn't recorded in the history, because it can be long.
 
