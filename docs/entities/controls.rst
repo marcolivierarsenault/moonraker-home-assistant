@@ -149,7 +149,7 @@ A series of LEDs are available by default as a light control. They are:
     - From Moonraker API (*printer.gcode.script*)
 
 
-Action (Serivce Call)
+Action (Service Call)
 ---------------------------------
 
 List of actions available to send command to the printer.
@@ -166,6 +166,10 @@ List of actions available to send command to the printer.
     - | **Target**: (DEVICE) Moonraker device to send the command to.
       | **G-Code**: Select the GCode command you want to send
       | **Wait**: Wait for the command to finish (default on)
+  * - Start print
+    - Start printing a file that is on the printer.
+    - | **Target**: (DEVICE) Moonraker device that should print.
+      | **File**: Name of the file in the printer's ``gcodes`` folder, as the **Print files** sensor lists it. Files in subfolders include the folder, for example ``parts/bracket.gcode``.
 
 If the printer rejects a command, for example because Klipper reports ``Must home axis first``, the action fails and shows Klipper's message. An automation or script stops at that step unless the step sets ``continue_on_error: true``.
 
@@ -174,3 +178,40 @@ The action waits for the command to finish, for up to 120 seconds. If that time 
 When several printers are selected, every printer still receives the command, and the error names each printer that failed.
 
 Buttons, numbers, switches and lights report a rejected command in the same way. Numbers, switches and lights keep showing their previous value.
+
+Start print
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The **Start print** action (``moonraker.start_print``) first checks that the printer is reachable, that Klipper is ready and that no print is running or paused, and fails with the reason if not. Otherwise it starts the file, as the printer's own interface would, so the printer runs its usual start macro. Moonraker's reason for refusing a print, such as a file that doesn't exist, fails the action too.
+
+For example, to print the file chosen in the **Print file** select at 3:00:
+
+.. code-block:: yaml
+
+   triggers:
+     - trigger: time
+       at: "03:00:00"
+   actions:
+     - action: moonraker.start_print
+       data:
+         device_id: YOUR_PRINTER_DEVICE_ID
+         filename: "{{ states('select.my_printer_print_file') }}"
+
+Nobody checks that the bed is clear before an unattended print starts.
+
+Print files
+---------------------------------
+
+.. list-table:: Print file entities
+  :header-rows: 1
+
+  * - Entity
+    - Description
+  * - Print files (sensor)
+    - The number of files at the top level of the printer's ``gcodes`` folder. Its ``files`` attribute lists them, newest first, with the details Moonraker has for each: ``modified``, ``size``, ``estimated_time`` (seconds), ``filament_total`` (mm), ``filament_weight_total`` (g), ``filament_type``, ``filament_name`` and ``slicer``. ``listed_at`` is when the list was read from the printer.
+  * - Print file (select)
+    - Choose one of the files, for example for an automation that starts it with the **Start print** action. Choosing a file doesn't start it.
+
+The list is read when the integration loads, when Moonraker reports a file change and when the integration reconnects to the printer. It is saved, so both entities keep showing the last list while the printer is off. The ``files`` attribute isn't recorded in the history, because it can be long.
+
+Both entities are unavailable until the files have been listed once. If Home Assistant starts while the printer is off, the integration doesn't load until the printer answers, so the entities are unavailable until then.

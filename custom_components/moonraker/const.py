@@ -19,6 +19,7 @@ PLATFORMS = [
     Platform.SWITCH,
     Platform.NUMBER,
     Platform.LIGHT,
+    Platform.SELECT,
 ]
 
 CONF_API_KEY = "api_key"
@@ -96,6 +97,7 @@ class METHODS(Enum):
     PRINTER_PRINT_CANCEL = "printer.print.cancel"
     PRINTER_PRINT_PAUSE = "printer.print.pause"
     PRINTER_PRINT_RESUME = "printer.print.resume"
+    PRINTER_PRINT_START = "printer.print.start"
     PRINTER_FIRMWARE_RESTART = "printer.firmware_restart"
     SERVER_FILES_GET_DIRECTORY = "server.files.get_directory"
     SERVER_FILES_METADATA = "server.files.metadata"

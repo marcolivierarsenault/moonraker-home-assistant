@@ -33,7 +33,7 @@ from .const import (
     U1_PRINT_TASK_CONFIG,
     U1_FILAMENT_ATTRIBUTES,
 )
-from .entity import BaseMoonrakerEntity
+from .entity import BaseMoonrakerEntity, PrintFileListEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -361,6 +361,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     await async_setup_spoolman_sensors(coordinator, entry, async_add_entities)
     await async_setup_u1_sensors(coordinator, entry, async_add_entities)
     await async_setup_qidi_box_sensors(coordinator, entry, async_add_entities)
+    async_add_entities([PrintFilesSensor(coordinator, entry)])
 
 
 async def _machine_system_info_updater(coordinator):
@@ -1532,3 +1533,32 @@ def calculate_memory_used(data):
     total_memory = data["system_info"]["cpu_info"]["total_memory"]
     memory_used = total_memory - data["status"]["system_stats"]["memavail"]
     return memory_used / total_memory * 100
+
+
+class PrintFilesSensor(PrintFileListEntity, SensorEntity):
+    """Number of print files, with the files and their details as an attribute."""
+
+    # The list can be long; it is in the state but not in the history.
+    _unrecorded_attributes = frozenset({"files"})
+
+    def __init__(self, coordinator, entry):
+        """Init."""
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_print_files"
+        self._attr_name = "Print files"
+        self._attr_has_entity_name = True
+        self._attr_icon = "mdi:file-multiple-outline"
+
+    @property
+    def native_value(self) -> int:
+        """Return the number of print files."""
+        return len(self.coordinator.files.files)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return the files, newest first, and when they were listed."""
+        updated = self.coordinator.files.updated
+        return {
+            "files": self.coordinator.files.files,
+            "listed_at": updated.isoformat() if updated else None,
+        }

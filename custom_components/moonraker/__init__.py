@@ -22,6 +22,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import MoonrakerApiClient
+from .files import PrintFileList, async_remove_file_list
 from .const import (
     CONF_API_KEY,
     CONF_PORT,
@@ -56,6 +57,15 @@ GCODE_REJECT_WINDOW = 5
 SEND_GCODE_SCHEMA = vol.Schema(
     {vol.Optional("wait", default=True): cv.boolean}, extra=vol.ALLOW_EXTRA
 )
+
+# Only checks the filename: Home Assistant adds the action's target fields
+START_PRINT_SCHEMA = vol.Schema(
+    {vol.Required("filename"): vol.All(cv.string, vol.Strip, vol.Length(min=1))},
+    extra=vol.ALLOW_EXTRA,
+)
+
+# Print states in which a new print can't start
+_BUSY_PRINT_STATES = {PRINTSTATES.PRINTING.value, PRINTSTATES.PAUSED.value}
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -283,6 +293,46 @@ async def _async_send_gcode(
         task.result()
 
 
+async def _async_start_print(coordinator, name: str, filename: str) -> None:
+    """Start printing a file, if the printer is ready and not printing."""
+    if not coordinator.last_update_success:
+        raise HomeAssistantError(f"{name} is offline")
+    try:
+        info = await coordinator.async_fetch_data(METHODS.PRINTER_INFO, quiet=True)
+        query = await coordinator.async_fetch_data(
+            METHODS.PRINTER_OBJECTS_QUERY,
+            {OBJ: {"print_stats": ["state"]}},
+            quiet=True,
+        )
+    except UpdateFailed as err:
+        raise HomeAssistantError(f"Could not reach {name}") from err
+
+    klippy_state = info.get("state") if isinstance(info, dict) else None
+    if klippy_state != "ready":
+        message = info.get("state_message") if isinstance(info, dict) else None
+        detail = (
+            f": {message.strip()}"
+            if isinstance(message, str) and message.strip()
+            else ""
+        )
+        raise HomeAssistantError(f"{name} is not ready ({klippy_state}){detail}")
+
+    status = query.get("status") if isinstance(query, dict) else None
+    print_state = ((status or {}).get("print_stats") or {}).get("state")
+    if print_state in _BUSY_PRINT_STATES:
+        raise HomeAssistantError(f"{name} already has a {print_state} print")
+
+    try:
+        await coordinator.async_send_data(
+            METHODS.PRINTER_PRINT_START, {"filename": filename}
+        )
+    except HomeAssistantError as err:
+        raise HomeAssistantError(
+            f"Could not start {filename} on {name}: "
+            f"{str(err) or 'could not send the command'}"
+        ) from err
+
+
 async def _async_send_gcode_to_printers(
     hass: HomeAssistant, targets: list[tuple[Any, str]], script: str, wait: bool
 ) -> list[str]:
@@ -302,6 +352,74 @@ async def _async_send_gcode_to_printers(
         # Don't make one printer's reject window delay the next printer
         results = await asyncio.gather(*(_send(*target) for target in targets))
     return [failure for failure in results if failure]
+
+
+def _resolve_printers(
+    hass: HomeAssistant, raw_device_ids: Any
+) -> list[tuple[Any, str]]:
+    """Return (coordinator, name) for each loaded printer of the given devices."""
+    dev_reg = dr.async_get(hass)
+    if isinstance(raw_device_ids, str):
+        device_ids = [raw_device_ids]
+    else:
+        device_ids = list(raw_device_ids)
+
+    processed_entries: set[str] = set()
+    targets: list[tuple[Any, str]] = []
+
+    domain_entries = hass.data.get(DOMAIN, {})
+
+    for device_id in device_ids:
+        device = dev_reg.async_get(device_id)
+        entry_ids: set[str] = set()
+
+        if device is None:
+            if device_id in domain_entries:
+                entry_ids.add(device_id)
+            else:
+                _LOGGER.warning("Unknown Moonraker device_id %s", device_id)
+                continue
+        else:
+            if hasattr(device, "config_entry_id"):
+                if device.config_entry_id:
+                    entry_ids.add(device.config_entry_id)
+            else:
+                # HA before 2026.8 has no DeviceEntry.config_entry_id.
+                entry_ids.update(getattr(device, "config_entries", None) or ())
+            if not entry_ids:
+                for domain, identifier in device.identifiers:
+                    if domain == DOMAIN:
+                        entry_ids.add(identifier)
+
+        if not entry_ids:
+            _LOGGER.warning(
+                "Moonraker device %s has no associated config entries", device_id
+            )
+            continue
+
+        for entry_id in entry_ids:
+            if entry_id not in hass.data.get(DOMAIN, {}):
+                _LOGGER.warning(
+                    "Moonraker device %s entry %s not loaded",
+                    device_id,
+                    entry_id,
+                )
+                continue
+
+            if entry_id in processed_entries:
+                continue
+
+            processed_entries.add(entry_id)
+
+            _LOGGER.debug("Using entry %s for device %s", entry_id, device_id)
+
+            coordinator = hass.data[DOMAIN][entry_id]
+            name = (
+                device and (device.name_by_user or device.name)
+            ) or coordinator.config_entry.title
+            targets.append((coordinator, name))
+
+    return targets
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
@@ -364,11 +482,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         hass, client=api, config_entry=entry, api_device_name=api_device_name
     )
 
+    await coordinator.files.async_load()
     await coordinator.async_refresh()
 
     if not coordinator.last_update_success:
         await api.stop()
         raise ConfigEntryNotReady
+
+    await coordinator.files.async_refresh()
 
     hass.data[DOMAIN][entry.entry_id] = coordinator
     for platform in PLATFORMS:
@@ -387,7 +508,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         gcode = service_call.data["gcode"]
         raw_device_ids = service_call.data["device_id"]
         wait = service_call.data["wait"]
-        dev_reg = dr.async_get(hass)
 
         if isinstance(gcode, list):
             script = "\n".join(line for line in gcode if line)
@@ -398,68 +518,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             _LOGGER.warning("Received empty G-code payload, skipping send")
             return
 
-        if isinstance(raw_device_ids, str):
-            device_ids = [raw_device_ids]
-        else:
-            device_ids = list(raw_device_ids)
-
-        processed_entries: set[str] = set()
-        targets: list[tuple[Any, str]] = []
-
-        domain_entries = hass.data.get(DOMAIN, {})
-
-        for device_id in device_ids:
-            device = dev_reg.async_get(device_id)
-            entry_ids: set[str] = set()
-
-            if device is None:
-                if device_id in domain_entries:
-                    entry_ids.add(device_id)
-                else:
-                    _LOGGER.warning("Unknown Moonraker device_id %s", device_id)
-                    continue
-            else:
-                if hasattr(device, "config_entry_id"):
-                    if device.config_entry_id:
-                        entry_ids.add(device.config_entry_id)
-                else:
-                    # HA before 2026.8 has no DeviceEntry.config_entry_id.
-                    entry_ids.update(getattr(device, "config_entries", None) or ())
-                if not entry_ids:
-                    for domain, identifier in device.identifiers:
-                        if domain == DOMAIN:
-                            entry_ids.add(identifier)
-
-            if not entry_ids:
-                _LOGGER.warning(
-                    "Moonraker device %s has no associated config entries", device_id
-                )
-                continue
-
-            for entry_id in entry_ids:
-                if entry_id not in hass.data.get(DOMAIN, {}):
-                    _LOGGER.warning(
-                        "Moonraker device %s entry %s not loaded",
-                        device_id,
-                        entry_id,
-                    )
-                    continue
-
-                if entry_id in processed_entries:
-                    continue
-
-                processed_entries.add(entry_id)
-
-                _LOGGER.debug(
-                    "Sending G-code via entry %s for device %s", entry_id, device_id
-                )
-
-                coordinator = hass.data[DOMAIN][entry_id]
-                name = (
-                    device and (device.name_by_user or device.name)
-                ) or coordinator.config_entry.title
-                targets.append((coordinator, name))
-
+        targets = _resolve_printers(hass, raw_device_ids)
         failures = await _async_send_gcode_to_printers(hass, targets, script, wait)
         if failures:
             raise HomeAssistantError(f"G-code failed on {'; '.join(failures)}")
@@ -467,6 +526,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     # Register the new service
     hass.services.async_register(
         DOMAIN, "send_gcode", send_gcode_service, schema=SEND_GCODE_SCHEMA
+    )
+
+    async def start_print_service(service_call):
+        """Start printing a file that is on the printer."""
+        targets = _resolve_printers(hass, service_call.data["device_id"])
+        if len(targets) != 1:
+            raise HomeAssistantError("Choose one loaded Moonraker printer")
+        coordinator, name = targets[0]
+        await _async_start_print(coordinator, name, service_call.data["filename"])
+
+    hass.services.async_register(
+        DOMAIN, "start_print", start_print_service, schema=START_PRINT_SCHEMA
     )
 
     return True
@@ -670,6 +741,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._file_details: dict[str, dict[str, Any]] = {}
         # Filename and print state the details were last fetched for
         self._file_details_for: tuple[str, str | None] | None = None
+        # Print files on the printer, kept while it is off
+        self.files = PrintFileList(hass, self)
         client.notification_handler = self._async_handle_notification
         # A new websocket has no subscription.
         client.connected_handler = self._async_websocket_connected
@@ -1100,6 +1173,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._subscribed = False
         # File changes were not notified while disconnected.
         self.clear_file_details()
+        self.files.async_schedule_refresh()
         self._async_resubscribe()
 
     async def _async_handle_notification(self, method: str, params: Any) -> None:
@@ -1111,6 +1185,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             return
         if method == NOTIFY_FILELIST_CHANGED:
             self.clear_file_details()
+            self.files.async_schedule_refresh()
             return
         if method != NOTIFY_STATUS_UPDATE:
             return
@@ -1178,6 +1253,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self.moonraker.notification_handler = None
         self.moonraker.connected_handler = None
         self._async_cancel_push_flush()
+        self.files.async_shutdown()
         await super().async_shutdown()
 
     def add_data_updater(self, updater):
@@ -1225,6 +1301,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN].pop(entry.entry_id)
 
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete what the entry saved."""
+    await async_remove_file_list(hass, entry.entry_id)
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

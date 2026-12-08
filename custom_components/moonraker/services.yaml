@@ -22,3 +22,21 @@ send_gcode:
       default: true
       selector:
         boolean:
+start_print:
+  name: "Start print"
+  description: "Start printing a file that is on the printer. Fails if the printer is offline, not ready, or already has a print running or paused."
+  fields:
+    device_id:
+      name: "Printer"
+      description: "Moonraker device that should start the print"
+      required: true
+      selector:
+        device:
+          integration: moonraker
+    filename:
+      name: "File"
+      description: "Name of the file in the printer's gcodes folder, as the Print files sensor lists it. Files in subfolders include the folder, for example: parts/bracket.gcode"
+      required: true
+      example: "benchy.gcode"
+      selector:
+        text:
