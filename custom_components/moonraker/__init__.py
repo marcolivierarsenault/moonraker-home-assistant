@@ -866,6 +866,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._updater_results: dict[Any, dict[str, Any]] = {}
         self._update_cycle = 0
         self._run_all_updaters = False
+        # Counts Klippy shutdown/disconnect notifications
+        self._klippy_down_count = 0
         self._fetched_query: dict[str, list[str] | None] = {}
         self._new_data_lock = asyncio.Lock()
         # Printer objects and config settings, fetched once per setup and
@@ -942,6 +944,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_fetch_all_data(self):
         """Run every data updater and return the combined data."""
         data = {}
+        klippy_down_count = self._klippy_down_count
         updaters = list(self.updaters)
         query = _copy_query(self.query_obj[OBJ])
 
@@ -959,6 +962,9 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             else:
                 data.update(self._updater_results[updater])
         self._update_cycle += 1
+        if self._klippy_down_count != klippy_down_count:
+            # Klippy went down while this update ran; its data is outdated.
+            raise UpdateFailed(str(self.last_exception))
 
         if "status" in data:
             self._fetched_query = query
@@ -1361,6 +1367,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             # logged as an error: Klipper restarts are routine.
             reason = method.removeprefix("notify_klippy_")
             _LOGGER.debug("Klippy %s, marking entities unavailable", reason)
+            self._klippy_down_count += 1
             self.last_exception = UpdateFailed(f"Klippy {reason}")
             if self.last_update_success:
                 self.last_update_success = False
@@ -1446,7 +1453,13 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_run_updater(self, updater) -> dict[str, Any]:
         """Run an updater and keep its result for the polls that skip it."""
         result = await updater(self)
-        self._updater_results[updater] = result
+        # Keep no Moonraker error reply, so the next poll asks again.
+        if any(
+            isinstance(value, dict) and "error" in value for value in result.values()
+        ):
+            self._updater_results.pop(updater, None)
+        else:
+            self._updater_results[updater] = result
         return result
 
     async def async_refresh_all(self) -> None:
