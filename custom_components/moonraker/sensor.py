@@ -30,7 +30,6 @@ from .const import (
     OBJ,
     PRINTERSTATES,
     PRINTSTATES,
-    SLOW_UPDATE_CYCLES,
     U1_PRINT_TASK_CONFIG,
     U1_FILAMENT_ATTRIBUTES,
 )
@@ -781,7 +780,7 @@ async def async_setup_history_sensors(coordinator, entry, async_add_entities):
     if history.get("error"):
         return
 
-    coordinator.add_data_updater(_history_updater, every=SLOW_UPDATE_CYCLES)
+    coordinator.add_data_updater(_history_updater)
 
     sensors = [
         MoonrakerSensorDescription(
@@ -846,7 +845,7 @@ async def async_setup_queue_sensors(coordinator, entry, async_add_entities):
     if queue.get("queue_state") is None or queue.get("queued_jobs") is None:
         return
 
-    coordinator.add_data_updater(_queue_updater, every=SLOW_UPDATE_CYCLES)
+    coordinator.add_data_updater(_queue_updater)
 
     sensors = [
         MoonrakerSensorDescription(
@@ -891,7 +890,7 @@ async def async_setup_spoolman_sensors(coordinator, entry, async_add_entities):
     if spoolman.get("error") or "spool_id" not in spoolman:
         return
 
-    coordinator.add_data_updater(_spoolman_updater, every=SLOW_UPDATE_CYCLES)
+    coordinator.add_data_updater(_spoolman_updater)
 
     sensors = [
         MoonrakerSensorDescription(
@@ -1092,7 +1091,7 @@ async def async_setup_machine_update_sensors(coordinator, entry, async_add_entit
     machine_status = await coordinator.async_fetch_data(METHODS.MACHINE_UPDATE_STATUS)
     if machine_status.get("error"):
         return
-    coordinator.add_data_updater(_machine_update_updater, every=SLOW_UPDATE_CYCLES)
+    coordinator.add_data_updater(_machine_update_updater)
     sensors = []
 
     for version_info in machine_status.get("version_info", {}):

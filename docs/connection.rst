@@ -94,12 +94,8 @@ The details of the printed file, such as the slicer's estimates and the
 thumbnail path, are fetched when a print starts or changes state and when
 Moonraker reports changed files, instead of at every poll.
 
-Data that changes slowly is fetched less often than the rest: the print
-history, the job queue, Spoolman and the update status once every 4 polls, and
-the power devices once every 2 polls. Switching a power device or changing the
-job queue from Home Assistant fetches them at once. Moonraker's system
-information, such as the total memory and the available services, is fetched
-once when the printer is set up.
+Moonraker's system information, such as the total memory and the available
+services, is fetched once when the printer is set up.
 
 Camera Manual Configuration
 -------------------------------------

@@ -351,7 +351,7 @@ async def test_queue_sensor_skips_unusable_jobs(hass, printer):
         "queue_state": "ready",
     }
 
-    await coordinator.async_refresh_all()
+    await coordinator.async_refresh()
     await hass.async_block_till_done()
 
     assert _queued(hass) == ["a.gcode"]

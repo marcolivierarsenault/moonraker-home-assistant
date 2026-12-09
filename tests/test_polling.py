@@ -1,4 +1,4 @@
-"""Test how often the coordinator fetches each kind of data."""
+"""Test system info caching and Klippy notifications."""
 
 from unittest.mock import AsyncMock, patch
 
@@ -13,7 +13,6 @@ from custom_components.moonraker.const import (
     NOTIFY_KLIPPY_DISCONNECTED,
     NOTIFY_KLIPPY_READY,
     NOTIFY_KLIPPY_SHUTDOWN,
-    SLOW_UPDATE_CYCLES,
 )
 
 from .const import MOCK_CONFIG
@@ -54,51 +53,6 @@ async def _polls(hass, coordinator, call_method, polls: int) -> None:
     await hass.async_block_till_done()
 
 
-async def test_secondary_updaters_staggered(hass, get_default_api_response):
-    """Slow-changing data is fetched once per few polls, power every second."""
-    config_entry, coordinator = await _setup(hass)
-
-    with patch(
-        "moonraker_api.MoonrakerClient.call_method",
-        return_value=get_default_api_response,
-    ) as call_method:
-        await _polls(hass, coordinator, call_method, SLOW_UPDATE_CYCLES * 2)
-
-    polls = SLOW_UPDATE_CYCLES * 2
-    assert _count(call_method, METHODS.PRINTER_INFO) == polls
-    assert _count(call_method, METHODS.SERVER_HISTORY_TOTALS) == 2
-    assert _count(call_method, METHODS.MACHINE_UPDATE_STATUS) == 2
-    assert _count(call_method, METHODS.MACHINE_DEVICE_POWER_DEVICES) == polls // 2
-    # Skipped polls keep the last result.
-    assert coordinator.data["history"] == get_default_api_response
-    assert coordinator.data["power_devices"] == get_default_api_response
-    assert await async_unload_entry(hass, config_entry)
-
-
-async def test_error_reply_fetched_again(hass, get_default_api_response):
-    """A Moonraker error reply is not reused; the next poll asks again."""
-    config_entry, coordinator = await _setup(hass)
-    coordinator._update_cycle = 0
-
-    def _call_method(method, *args, **kwargs):
-        if method == METHODS.SERVER_HISTORY_TOTALS.value:
-            return {"error": "busy"}
-        return get_default_api_response
-
-    with patch("moonraker_api.MoonrakerClient.call_method", side_effect=_call_method):
-        await coordinator.async_refresh()
-    assert coordinator.last_update_success
-    with patch(
-        "moonraker_api.MoonrakerClient.call_method",
-        return_value=get_default_api_response,
-    ) as call_method:
-        # Without the error, history would be skipped on this poll.
-        await _polls(hass, coordinator, call_method, 1)
-
-    assert _count(call_method, METHODS.SERVER_HISTORY_TOTALS) == 1
-    assert await async_unload_entry(hass, config_entry)
-
-
 async def test_update_running_when_klippy_goes_down(hass, get_default_api_response):
     """An update that ran while Klippy went down doesn't bring entities back."""
     config_entry, coordinator = await _setup(hass)
@@ -114,42 +68,6 @@ async def test_update_running_when_klippy_goes_down(hass, get_default_api_respon
 
     assert not coordinator.last_update_success
     assert hass.states.get(EXTRUDER).state == STATE_UNAVAILABLE
-    assert await async_unload_entry(hass, config_entry)
-
-
-async def test_all_updaters_run_after_failed_update(hass, get_default_api_response):
-    """After a failed update, the next one fetches everything again."""
-    config_entry, coordinator = await _setup(hass)
-
-    with patch(
-        "moonraker_api.MoonrakerClient.call_method",
-        return_value=get_default_api_response,
-    ) as call_method:
-        # Move to a poll where the slow updaters are skipped.
-        await coordinator.async_refresh()
-        coordinator.last_update_success = False
-        await _polls(hass, coordinator, call_method, 1)
-
-    assert _count(call_method, METHODS.SERVER_HISTORY_TOTALS) == 1
-    assert _count(call_method, METHODS.MACHINE_DEVICE_POWER_DEVICES) == 1
-    assert await async_unload_entry(hass, config_entry)
-
-
-async def test_refresh_all_runs_every_updater(hass, get_default_api_response):
-    """A refresh after a user action fetches the skipped data too."""
-    config_entry, coordinator = await _setup(hass)
-
-    with patch(
-        "moonraker_api.MoonrakerClient.call_method",
-        return_value=get_default_api_response,
-    ) as call_method:
-        await coordinator.async_refresh()
-        call_method.reset_mock()
-        await coordinator.async_refresh_all()
-        await hass.async_block_till_done()
-
-    assert _count(call_method, METHODS.SERVER_HISTORY_TOTALS) == 1
-    assert _count(call_method, METHODS.MACHINE_DEVICE_POWER_DEVICES) == 1
     assert await async_unload_entry(hass, config_entry)
 
 

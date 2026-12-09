@@ -356,7 +356,7 @@ async def _async_change_queue(coordinator, name: str, action: str, filename: str
                 {"job_ids": [job_id]},
                 f"Could not remove {filename} from the queue on {name}",
             )
-    await coordinator.async_refresh_all()
+    await coordinator.async_refresh()
 
 
 async def _async_queue_call(
@@ -861,13 +861,6 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         # What the last update fetched, so platform setup can fetch only
         # what it adds (see async_refresh_new_data).
         self._fetched_updaters: set = set()
-        # Updaters run once per N polls, with their last result in between
-        self._updater_every: dict[Any, int] = {}
-        self._updater_results: dict[Any, dict[str, Any]] = {}
-        self._update_cycle = 0
-        self._run_all_updaters = False
-        # Counts Klippy shutdown/disconnect notifications
-        self._klippy_down_count = 0
         self._fetched_query: dict[str, list[str] | None] = {}
         self._new_data_lock = asyncio.Lock()
         # Printer objects and config settings, fetched once per setup and
@@ -877,6 +870,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._setup_cache_lock = asyncio.Lock()
         # Moonraker system information, fetched once per entry
         self._system_info: dict[str, Any] | None = None
+        # Counts Klippy shutdown/disconnect notifications
+        self._klippy_down_count = 0
         # Push updates: set once the status subscription is wanted (after
         # setup), so it is restored when Klippy restarts or we reconnect.
         self._push_wanted = False
@@ -948,20 +943,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         updaters = list(self.updaters)
         query = _copy_query(self.query_obj[OBJ])
 
-        # Run every updater after a failed update, so nothing stays stale.
-        run_all = self._run_all_updaters or not self.last_update_success
-        self._run_all_updaters = False
         for updater in updaters:
-            every = self._updater_every.get(updater, 1)
-            if (
-                run_all
-                or self._update_cycle % every == 0
-                or updater not in self._updater_results
-            ):
-                data.update(await self._async_run_updater(updater))
-            else:
-                data.update(self._updater_results[updater])
-        self._update_cycle += 1
+            data.update(await updater(self))
         if self._klippy_down_count != klippy_down_count:
             # Klippy went down while this update ran; its data is outdated.
             raise UpdateFailed(str(self.last_exception))
@@ -1269,7 +1252,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             result = {}
             try:
                 for updater in updaters:
-                    new_data.update(await self._async_run_updater(updater))
+                    new_data.update(await updater(self))
                     done.append(updater)
                 if query:
                     result = await self._async_fetch_data(
@@ -1444,28 +1427,9 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._async_cancel_push_flush()
         await super().async_shutdown()
 
-    def add_data_updater(self, updater, every: int = 1):
-        """Add a data updater, run once per ``every`` polls."""
+    def add_data_updater(self, updater):
+        """Update the data."""
         self.updaters.append(updater)
-        if every > 1:
-            self._updater_every[updater] = every
-
-    async def _async_run_updater(self, updater) -> dict[str, Any]:
-        """Run an updater and keep its result for the polls that skip it."""
-        result = await updater(self)
-        # Keep no Moonraker error reply, so the next poll asks again.
-        if any(
-            isinstance(value, dict) and "error" in value for value in result.values()
-        ):
-            self._updater_results.pop(updater, None)
-        else:
-            self._updater_results[updater] = result
-        return result
-
-    async def async_refresh_all(self) -> None:
-        """Refresh now, running every updater, e.g. after a user action."""
-        self._run_all_updaters = True
-        await self.async_refresh()
 
     def load_sensor_data(self, sensor_list):
         """Load sensor data, so we can poll the right object."""

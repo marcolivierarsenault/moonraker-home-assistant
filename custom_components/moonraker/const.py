@@ -39,10 +39,6 @@ PRINTING_POLLING_RATE = 2
 # per this many seconds (a print state change is passed on straight away)
 PUSH_UPDATE_INTERVAL = 1
 
-# Slow-changing data (history, job queue, Spoolman, update status) is fetched
-# once per this many polls
-SLOW_UPDATE_CYCLES = 4
-
 # Moonraker websocket notifications
 NOTIFY_FILELIST_CHANGED = "notify_filelist_changed"
 NOTIFY_KLIPPY_DISCONNECTED = "notify_klippy_disconnected"

@@ -1552,7 +1552,7 @@ async def test_spoolman_spool_id_sensor_spool_id_lost(hass, get_default_api_resp
         assert hass.states.get("sensor.mainsail_spool_id").state == "1"
 
         spoolman_status = {"error": "not configured"}
-        await hass.data[DOMAIN][config_entry.entry_id].async_refresh_all()
+        await hass.data[DOMAIN][config_entry.entry_id].async_refresh()
         await hass.async_block_till_done()
 
     assert hass.states.get("sensor.mainsail_spool_id").state == "unknown"
