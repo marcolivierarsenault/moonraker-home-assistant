@@ -30,6 +30,7 @@ from .const import (
     OBJ,
     PRINTERSTATES,
     PRINTSTATES,
+    SLOW_UPDATE_CYCLES,
     U1_PRINT_TASK_CONFIG,
     U1_FILAMENT_ATTRIBUTES,
 )
@@ -364,11 +365,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 async def _machine_system_info_updater(coordinator):
-    return {
-        "system_info": (
-            await coordinator.async_fetch_data(METHODS.MACHINE_SYSTEM_INFO)
-        ).get("system_info", {})
-    }
+    system_info = await coordinator.async_get_system_info()
+    return {"system_info": system_info.get("system_info", {})}
 
 
 async def async_setup_basic_sensor(coordinator, entry, async_add_entities):
@@ -783,7 +781,7 @@ async def async_setup_history_sensors(coordinator, entry, async_add_entities):
     if history.get("error"):
         return
 
-    coordinator.add_data_updater(_history_updater)
+    coordinator.add_data_updater(_history_updater, every=SLOW_UPDATE_CYCLES)
 
     sensors = [
         MoonrakerSensorDescription(
@@ -848,7 +846,7 @@ async def async_setup_queue_sensors(coordinator, entry, async_add_entities):
     if queue.get("queue_state") is None or queue.get("queued_jobs") is None:
         return
 
-    coordinator.add_data_updater(_queue_updater)
+    coordinator.add_data_updater(_queue_updater, every=SLOW_UPDATE_CYCLES)
 
     sensors = [
         MoonrakerSensorDescription(
@@ -893,7 +891,7 @@ async def async_setup_spoolman_sensors(coordinator, entry, async_add_entities):
     if spoolman.get("error") or "spool_id" not in spoolman:
         return
 
-    coordinator.add_data_updater(_spoolman_updater)
+    coordinator.add_data_updater(_spoolman_updater, every=SLOW_UPDATE_CYCLES)
 
     sensors = [
         MoonrakerSensorDescription(
@@ -1094,7 +1092,7 @@ async def async_setup_machine_update_sensors(coordinator, entry, async_add_entit
     machine_status = await coordinator.async_fetch_data(METHODS.MACHINE_UPDATE_STATUS)
     if machine_status.get("error"):
         return
-    coordinator.add_data_updater(_machine_update_updater)
+    coordinator.add_data_updater(_machine_update_updater, every=SLOW_UPDATE_CYCLES)
     sensors = []
 
     for version_info in machine_status.get("version_info", {}):
@@ -1532,13 +1530,14 @@ def convert_time(time_s):
 
 def calculate_memory_used(data):
     """Calculate memory used."""
-
-    if "system_info" not in data or data["status"]["system_stats"]["memavail"] is None:
+    cpu_info = (data.get("system_info") or {}).get("cpu_info") or {}
+    system_stats = (data.get("status") or {}).get("system_stats") or {}
+    total_memory = cpu_info.get("total_memory")
+    memavail = system_stats.get("memavail")
+    if not total_memory or memavail is None:
         return None
 
-    total_memory = data["system_info"]["cpu_info"]["total_memory"]
-    memory_used = total_memory - data["status"]["system_stats"]["memavail"]
-    return memory_used / total_memory * 100
+    return (total_memory - memavail) / total_memory * 100
 
 
 class QueueSensor(MoonrakerSensor):

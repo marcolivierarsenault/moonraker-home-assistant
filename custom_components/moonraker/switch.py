@@ -84,7 +84,7 @@ async def async_setup_power_device(coordinator, entry, async_add_entities):
     if power_devices.get("error"):
         return
 
-    coordinator.add_data_updater(_power_device_updater)
+    coordinator.add_data_updater(_power_device_updater, every=2)
 
     sensors = []
     for device in power_devices.get("devices", []):
@@ -152,7 +152,7 @@ class MoonrakerPowerDeviceSwitchSensor(MoonrakerSwitchSensor):
             METHODS.MACHINE_DEVICE_POWER_POST_DEVICE,
             {"device": self.sensor_name, "action": "on"},
         )
-        await self.coordinator.async_refresh()
+        await self.coordinator.async_refresh_all()
 
     async def async_turn_off(self, **kwargs) -> None:
         """Turn off the switch."""
@@ -160,7 +160,7 @@ class MoonrakerPowerDeviceSwitchSensor(MoonrakerSwitchSensor):
             METHODS.MACHINE_DEVICE_POWER_POST_DEVICE,
             {"device": self.sensor_name, "action": "off"},
         )
-        await self.coordinator.async_refresh()
+        await self.coordinator.async_refresh_all()
 
 
 class MoonrakerDigitalOutputPin(MoonrakerSwitchSensor):

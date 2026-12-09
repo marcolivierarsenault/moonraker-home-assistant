@@ -202,7 +202,7 @@ async def test_power_device_missing_from_coordinator_data(hass, get_power_device
         return_value={"devices": []},
     ):
         coordinator = hass.data[DOMAIN][config_entry.entry_id]
-        await coordinator.async_refresh()
+        await coordinator.async_refresh_all()
         await hass.async_block_till_done()
 
     state = hass.states.get("switch.mainsail_printer")
