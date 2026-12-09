@@ -9,6 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.moonraker import MAX_LIST_DEPTH
 from custom_components.moonraker.const import DOMAIN, METHODS
 from custom_components.moonraker.files import parse_file_list
 
@@ -550,3 +551,79 @@ async def test_list_files_needs_one_printer(hass, printer):
             blocking=True,
             return_response=True,
         )
+
+
+def test_hidden_files_in_a_folder_are_left_out():
+    """Hidden and unnamed files are left out when the name includes a folder."""
+    listing = {
+        "files": [
+            {"filename": "parts/.hidden.gcode"},
+            {"filename": "parts/"},
+            {"filename": "parts/ok.gcode"},
+        ]
+    }
+
+    assert parse_file_list(listing) == [{"filename": "parts/ok.gcode"}]
+
+
+async def test_list_files_recursive_stops_at_max_depth(hass, printer):
+    """A folder that links back to itself is followed only MAX_LIST_DEPTH levels."""
+    entry, _ = await _setup(hass)
+
+    class LoopingFolders(dict):
+        """Every folder holds one file and a subfolder "loop"."""
+
+        def __contains__(self, path):
+            return path.startswith("gcodes")
+
+        def __getitem__(self, path):
+            return {"dirs": [{"dirname": "loop"}], "files": [{"filename": "a.gcode"}]}
+
+    printer.folders = LoopingFolders()
+    printer.calls.clear()
+
+    response = await _list(hass, entry, recursive=True)
+
+    assert printer.count(DIRECTORY) == MAX_LIST_DEPTH + 1
+    assert len(response["files"]) == MAX_LIST_DEPTH + 1
+    deepest = "/".join(["loop"] * MAX_LIST_DEPTH)
+    assert f"{deepest}/a.gcode" in [f["filename"] for f in response["files"]]
+    # The folder below the cap is still reported, but not read
+    assert response["folders"][-1] == f"{deepest}/loop"
+
+
+@pytest.mark.parametrize(
+    ("action", "data"),
+    [
+        ("list_files", {}),
+        ("job_queue", {"action": "add", "filename": "new.gcode.3mf"}),
+    ],
+)
+async def test_actions_need_a_printer(hass, printer, action, data):
+    """Leaving out the printer gives a readable error, not a KeyError."""
+    await _setup(hass)
+
+    with pytest.raises(vol.Invalid, match="choose a Moonraker printer"):
+        await hass.services.async_call(
+            DOMAIN,
+            action,
+            data,
+            blocking=True,
+            return_response=action == "list_files",
+        )
+
+
+async def test_list_files_with_a_target(hass, printer):
+    """The printer can also be given as the action's target."""
+    entry, _ = await _setup(hass)
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        "list_files",
+        {},
+        target={"device_id": _device_id(hass, entry)},
+        blocking=True,
+        return_response=True,
+    )
+
+    assert response["files"] == parse_file_list(LISTING)

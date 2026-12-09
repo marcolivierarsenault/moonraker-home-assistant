@@ -28,7 +28,6 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import MoonrakerApiClient
-from .files import parse_file_list
 from .const import (
     CONF_API_KEY,
     CONF_PORT,
@@ -54,6 +53,7 @@ from .const import (
     TIMEOUT,
     PRINTSTATES,
 )
+from .files import parse_file_list
 from .sensor import SENSORS
 
 # How long send_gcode with wait: false waits for the printer to reject a script
@@ -72,18 +72,26 @@ def _nonblank(value: str) -> str:
     return value
 
 
-# Only checks its own fields: Home Assistant adds the action's target fields
+# The printer comes in device_id, a field in services.yaml. Calls can also
+# give it as target: {device_id: ...}, which Home Assistant merges into the data.
+_PRINTER_FIELD = {
+    vol.Required("device_id", msg="choose a Moonraker printer"): vol.Any(
+        cv.string, [cv.string]
+    )
+}
+
 JOB_QUEUE_SCHEMA = vol.Schema(
     {
+        **_PRINTER_FIELD,
         vol.Required("action"): vol.In(["add", "remove"]),
         vol.Required("filename"): vol.All(cv.string, _nonblank),
     },
     extra=vol.ALLOW_EXTRA,
 )
 
-# Only checks its own fields: Home Assistant adds the action's target fields
 LIST_FILES_SCHEMA = vol.Schema(
     {
+        **_PRINTER_FIELD,
         vol.Optional("path", default=""): cv.string,
         vol.Optional("recursive", default=False): cv.boolean,
     },
@@ -95,6 +103,11 @@ _LOGGER = logging.getLogger(__name__)
 _LOGGER.debug("loading moonraker init")
 
 _GCODE_ROOT = "gcodes"
+
+# How many folder levels below the chosen folder a recursive listing reads.
+# Moonraker doesn't say which folders are symlinks, so this stops a link that
+# points back up from making the walk go on forever.
+MAX_LIST_DEPTH = 10
 
 
 def _quiet_unreachable_logs(entry: ConfigEntry) -> bool:
@@ -383,31 +396,38 @@ async def _async_list_files(
 ) -> dict[str, Any]:
     """Return the print files in a folder of gcodes, newest first.
 
-    With recursive on, the files of its subfolders too. Filenames include
-    their folder, as the job_queue action takes them.
+    With recursive on, the files of its subfolders too, down to
+    MAX_LIST_DEPTH levels. Filenames include their folder, as the job_queue
+    action takes them.
     """
-    found: list[dict[str, Any]] = []
+    found: list[Any] = []
     folders: list[str] = []
-    pending = [path.strip("/")]
+    pending = [(path.strip("/"), 0)]
     while pending:
-        folder = pending.pop(0)
+        folder, depth = pending.pop(0)
         listing = await _async_list_folder(coordinator, name, folder)
         prefix = f"{folder}/" if folder else ""
+        # parse_file_list decides which files to keep; only add the folder here
         found.extend(
             {**item, "filename": prefix + item["filename"]}
+            if isinstance(item, dict) and isinstance(item.get("filename"), str)
+            else item
             for item in listing["files"]
-            if isinstance(item, dict)
-            and isinstance(item.get("filename"), str)
-            and item["filename"]
-            and not item["filename"].startswith(".")
         )
         dirs = listing.get("dirs")
         for item in dirs if isinstance(dirs, list) else ():
             dirname = item.get("dirname") if isinstance(item, dict) else None
             if isinstance(dirname, str) and dirname and not dirname.startswith("."):
                 folders.append(prefix + dirname)
-                if recursive:
-                    pending.append(prefix + dirname)
+                if recursive and depth < MAX_LIST_DEPTH:
+                    pending.append((prefix + dirname, depth + 1))
+                elif recursive:
+                    _LOGGER.debug(
+                        "Not listing %s on %s: more than %s folders deep",
+                        prefix + dirname,
+                        name,
+                        MAX_LIST_DEPTH,
+                    )
     return {"files": parse_file_list({"files": found}), "folders": folders}
 
 

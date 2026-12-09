@@ -38,7 +38,11 @@ def _sort_key(item: dict[str, Any]) -> tuple[bool, float]:
 def _file_entry(item: dict[str, Any]) -> dict[str, Any] | None:
     """Return what is kept of a file in Moonraker's extended listing."""
     filename = item.get("filename")
-    if not isinstance(filename, str) or not filename or filename.startswith("."):
+    if not isinstance(filename, str):
+        return None
+    # A filename can include its folder: skip hidden and unnamed files in it
+    basename = filename.rpartition("/")[2]
+    if not basename or basename.startswith("."):
         return None
     entry: dict[str, Any] = {"filename": filename}
     if (modified := _modified(item.get("modified"))) is not None:
