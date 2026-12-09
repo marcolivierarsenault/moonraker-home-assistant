@@ -1,0 +1,56 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Verbindingsgegevens van Moonraker",
+        "data": {
+          "url": "Host",
+          "port": "Poort",
+          "tls": "Gebruikt TLS",
+          "api_key": "API-sleutel (optioneel)",
+          "username": "Gebruikersnaam (optioneel, om de API-sleutel op te halen)",
+          "password": "Wachtwoord (optioneel)",
+          "printer_name": "Naam van de printer (standaard de hostnaam)"
+        }
+      },
+      "reconfigure": {
+        "description": "Wijzig de verbindingsgegevens van Moonraker. Entiteiten en hun geschiedenis blijven behouden.",
+        "data": {
+          "url": "Host",
+          "port": "Poort",
+          "tls": "Gebruikt TLS",
+          "api_key": "API-sleutel (optioneel)",
+          "username": "Gebruikersnaam (optioneel, om de API-sleutel op te halen)",
+          "password": "Wachtwoord (optioneel)",
+          "printer_name": "Naam van de printer (standaard de hostnaam)"
+        }
+      }
+    },
+    "error": {
+      "host_error": "Ongeldige host. Laat \"http://\", \"https://\" en een afsluitende schuine streep weg.",
+      "port_error": "Ongeldige poort, moet een getal tussen 1 en 65535 zijn.",
+      "api_key_error": "Ongeldige API-sleutel, moet uit 32 letters en cijfers bestaan.",
+      "auth_error": "Inloggen mislukt. Controleer de gebruikersnaam en het wachtwoord.",
+      "printer_name_error": "Ongeldige printernaam.",
+      "printer_connection_error": "Verbinden mislukt."
+    },
+    "abort": {
+      "reconfigure_successful": "De verbindingsinstellingen van de printer zijn bijgewerkt."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "polling_rate": "Pollinginterval van de integratie (s)",
+          "quiet_unreachable_devices": "Meldingen over een onbereikbare printer alleen op DEBUG-niveau loggen",
+          "camera_stream_url": "URL van de camerastream",
+          "camera_snapshot_url": "URL van de camera-momentopname",
+          "camera_port": "Camerapoort",
+          "thumbnail_port": "Poort voor miniaturen"
+        },
+        "title": "Configuratie"
+      }
+    }
+  }
+}
