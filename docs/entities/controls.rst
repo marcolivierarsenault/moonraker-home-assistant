@@ -239,4 +239,4 @@ The printer starts a queued file with its current settings. On a printer with a 
 
 .. note::
 
-   **QIDI Q2 with a QIDI Box only** (seen in December 2026 on stock QIDI firmware: Moonraker API 1.4.0, main board MCU 02.01.01.09, Box MCU 1.1.3; other printers and firmware store this differently, so don't copy it to them): the mapping is saved as ``value_t0``, ``value_t1`` and so on. An automation can set it with the **G-code** action (``moonraker.send_gcode``) while the printer is idle, for example ``SAVE_VARIABLE VARIABLE=value_t0 VALUE='"slot2"'`` to feed tool 0 from slot 2.
+   **QIDI Q2 with a QIDI Box only** (seen on QIDI Q2 firmware 01.01.03.04, December 2026; other printers and firmware store this differently, so don't copy it to them): the mapping is saved as ``value_t0``, ``value_t1`` and so on. An automation can set it with the **G-code** action (``moonraker.send_gcode``) while the printer is idle, for example ``SAVE_VARIABLE VARIABLE=value_t0 VALUE='"slot2"'`` to feed tool 0 from slot 2.
