@@ -873,7 +873,14 @@ async def async_setup_queue_sensors(coordinator, entry, async_add_entities):
 
     coordinator.load_sensor_data(sensors)
     await coordinator.async_refresh_new_data()
-    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
+    async_add_entities(
+        [
+            (QueueSensor if desc.key == "queue_count" else MoonrakerSensor)(
+                coordinator, entry, desc
+            )
+            for desc in sensors
+        ]
+    )
 
 
 async def _spoolman_updater(coordinator):
@@ -1532,3 +1539,23 @@ def calculate_memory_used(data):
     total_memory = data["system_info"]["cpu_info"]["total_memory"]
     memory_used = total_memory - data["status"]["system_stats"]["memavail"]
     return memory_used / total_memory * 100
+
+
+class QueueSensor(MoonrakerSensor):
+    """Number of queued jobs, with the queued files as an attribute."""
+
+    # Changes with every queued job; history has the count already.
+    _unrecorded_attributes = frozenset({"jobs"})
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return the queued files, in the order they will print."""
+        queue = self.coordinator.data.get("queue")
+        jobs = queue.get("queued_jobs") if isinstance(queue, dict) else None
+        return {
+            "jobs": [
+                job["filename"]
+                for job in (jobs if isinstance(jobs, list) else ())
+                if isinstance(job, dict) and isinstance(job.get("filename"), str)
+            ]
+        }
