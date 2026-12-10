@@ -815,6 +815,27 @@ async def test_calculate_print_progress_multi_plate_print_stats_plateindex():
     assert calculate_print_progress(data) == pytest.approx(0.42)
 
 
+async def test_calculate_print_progress_multi_plate_indexes_disagree():
+    """Either plate field above 1 triggers the fallback, even if the other is unusable."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "2",
+            },
+            "virtual_sdcard": {
+                "file_position": 600,
+                "plate_index": "unknown",
+                "progress": 0.42,
+            },
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.42)
+
+
 async def test_calculate_print_progress_end_byte_exceeds_file_size():
     """Fallback when metadata gcode_end_byte exceeds virtual_sdcard file_size."""
     data = {

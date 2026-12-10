@@ -1200,11 +1200,14 @@ def _is_multi_plate_secondary(virtual_sdcard: dict, print_stats: dict) -> bool:
     Neither field is part of standard Klipper; some vendor firmware reports the
     active plate, counted from 1, in one or both of them.
     """
-    plate_index = virtual_sdcard.get("plate_index")
-    if plate_index is None:
-        plate_index = print_stats.get("plateindex")
-    plate_num = _as_int(plate_index)
-    return plate_num is not None and plate_num > 1
+    for plate_index in (
+        virtual_sdcard.get("plate_index"),
+        print_stats.get("plateindex"),
+    ):
+        plate_num = _as_int(plate_index)
+        if plate_num is not None and plate_num > 1:
+            return True
+    return False
 
 
 def calculate_print_progress(data) -> float:
