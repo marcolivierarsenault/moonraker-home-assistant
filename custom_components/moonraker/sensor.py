@@ -1195,7 +1195,11 @@ def _as_float(value) -> float | None:
 
 
 def _is_multi_plate_secondary(virtual_sdcard: dict, print_stats: dict) -> bool:
-    """Return True when printing a plate other than plate 1 of a multi-plate file."""
+    """Return True when printing a plate other than plate 1 of a multi-plate file.
+
+    Neither field is part of standard Klipper; some vendor firmware reports the
+    active plate, counted from 1, in one or both of them.
+    """
     plate_index = virtual_sdcard.get("plate_index")
     if plate_index is None:
         plate_index = print_stats.get("plateindex")
@@ -1229,6 +1233,7 @@ def calculate_print_progress(data) -> float:
         start = _as_int(gcode_start_byte)
         end = _as_int(gcode_end_byte)
         position = _as_int(file_position)
+        # Offsets past the end of the file being read cannot belong to it.
         file_size = _as_int(virtual_sdcard.get("file_size"))
         if (
             start is not None
