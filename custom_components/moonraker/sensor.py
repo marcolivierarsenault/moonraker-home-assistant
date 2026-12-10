@@ -233,6 +233,9 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
             ("display_status", "progress"),
             ("virtual_sdcard", "progress"),
             ("virtual_sdcard", "file_position"),
+            ("virtual_sdcard", "file_size"),
+            ("virtual_sdcard", "plate_index"),
+            ("print_stats", "plateindex"),
         ],
         icon="mdi:percent",
         unit=PERCENTAGE,
@@ -1336,6 +1339,22 @@ def _as_float(value) -> float | None:
         return None
 
 
+def _is_multi_plate_secondary(virtual_sdcard: dict, print_stats: dict) -> bool:
+    """Return True when printing a plate other than plate 1 of a multi-plate file.
+
+    Neither field is part of standard Klipper; vendor firmware such as Qidi's
+    (seen on the Q2) reports the active plate, counted from 1, in one or both.
+    """
+    for plate_index in (
+        virtual_sdcard.get("plate_index"),
+        print_stats.get("plateindex"),
+    ):
+        plate_num = _as_int(plate_index)
+        if plate_num is not None and plate_num > 1:
+            return True
+    return False
+
+
 def calculate_print_progress(data) -> float:
     """Calculate print progress using file-relative progress when available."""
     if not isinstance(data, dict):
@@ -1358,11 +1377,18 @@ def calculate_print_progress(data) -> float:
     gcode_end_byte = data.get("gcode_end_byte")
     filename = print_stats.get("filename")
 
-    if filename:
+    if filename and not _is_multi_plate_secondary(virtual_sdcard, print_stats):
         start = _as_int(gcode_start_byte)
         end = _as_int(gcode_end_byte)
         position = _as_int(file_position)
-        if start is not None and end is not None and position is not None:
+        # Offsets past the end of the file being read cannot belong to it.
+        file_size = _as_int(virtual_sdcard.get("file_size"))
+        if (
+            start is not None
+            and end is not None
+            and position is not None
+            and (file_size is None or file_size <= 0 or end <= file_size)
+        ):
             if end > start and end > 0:
                 if position <= start:
                     return 0.0

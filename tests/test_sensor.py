@@ -731,6 +731,130 @@ async def test_calculate_print_progress_invalid_status():
     assert calculate_print_progress(None) == 0.0
 
 
+async def test_calculate_print_progress_multi_plate_secondary_uses_status():
+    """Secondary plates in multi-plate files should not use plate 1 byte offsets."""
+    data = {
+        "gcode_start_byte": 19813,
+        "gcode_end_byte": 4787415,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "2",
+            },
+            "virtual_sdcard": {
+                "file_position": 7390167,
+                "file_size": 11143159,
+                "plate_index": "2",
+                "progress": 0.6632,
+            },
+            "display_status": {"progress": 0.62},
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.62)
+
+
+async def test_calculate_print_progress_multi_plate_first_plate_uses_offsets():
+    """Plate 1 of a multi-plate file keeps the file-relative calculation."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "1",
+            },
+            "virtual_sdcard": {
+                "file_position": 600,
+                "file_size": 5000,
+                "plate_index": "1",
+                "progress": 0.12,
+            },
+            "display_status": {"progress": 0.1},
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.5)
+
+
+async def test_calculate_print_progress_zero_file_size_uses_offsets():
+    """A zero file_size is treated as unknown and does not block the offsets."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {"filename": "model.gcode"},
+            "virtual_sdcard": {
+                "file_position": 350,
+                "file_size": 0,
+                "progress": 0.9,
+            },
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.25)
+
+
+async def test_calculate_print_progress_multi_plate_print_stats_plateindex():
+    """Verify plateindex in print_stats triggers fallback when > 1."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "3",
+            },
+            "virtual_sdcard": {
+                "file_position": 600,
+                "progress": 0.42,
+            },
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.42)
+
+
+async def test_calculate_print_progress_multi_plate_indexes_disagree():
+    """Either plate field above 1 triggers the fallback, even if the other is unusable."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "2",
+            },
+            "virtual_sdcard": {
+                "file_position": 600,
+                "plate_index": "unknown",
+                "progress": 0.42,
+            },
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.42)
+
+
+async def test_calculate_print_progress_end_byte_exceeds_file_size():
+    """Fallback when metadata gcode_end_byte exceeds virtual_sdcard file_size."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 5000,
+        "status": {
+            "print_stats": {"filename": "model.gcode.3mf"},
+            "virtual_sdcard": {
+                "file_position": 1000,
+                "file_size": 2000,
+                "progress": 0.5,
+            },
+            "display_status": {"progress": 0.48},
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.48)
+
+
 async def test_no_history_data(
     hass,
     get_data,
