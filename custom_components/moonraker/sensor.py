@@ -61,12 +61,6 @@ class MoonrakerSensorDescription(SensorEntityDescription):
     unit: str | None = None
     device_class: str | None = None
     subscriptions: list | None = None
-
-
-@dataclass(frozen=True)
-class FilamentSensorDescription(MoonrakerSensorDescription):
-    """Class describing a filament sensor, with an additional extra_state_fn."""
-
     extra_state_fn: Callable = lambda sensor: None
 
 
@@ -239,6 +233,9 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
             ("display_status", "progress"),
             ("virtual_sdcard", "progress"),
             ("virtual_sdcard", "file_position"),
+            ("virtual_sdcard", "file_size"),
+            ("virtual_sdcard", "plate_index"),
+            ("print_stats", "plateindex"),
         ],
         icon="mdi:percent",
         unit=PERCENTAGE,
@@ -361,6 +358,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     await async_setup_spoolman_sensors(coordinator, entry, async_add_entities)
     await async_setup_u1_sensors(coordinator, entry, async_add_entities)
     await async_setup_qidi_box_sensors(coordinator, entry, async_add_entities)
+    await async_setup_print_exception_sensor(coordinator, entry, async_add_entities)
 
 
 async def _machine_system_info_updater(coordinator):
@@ -950,7 +948,7 @@ async def async_setup_u1_sensors(coordinator, entry, async_add_entities):
 
     coordinator.load_sensor_data(sensors)
     await coordinator.async_refresh_new_data()
-    async_add_entities([FilamentSensor(coordinator, entry, desc) for desc in sensors])
+    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
 
 
 def create_u1_filament_sensor_description(extruder_index):
@@ -970,7 +968,7 @@ def create_u1_filament_sensor_description(extruder_index):
                 attributes[field.replace("filament_", "")] = value
         return attributes
 
-    return FilamentSensorDescription(
+    return MoonrakerSensorDescription(
         key=f"e{extruder_index}_filament_info",
         name=f"E{extruder_index} Filament Info",
         value_fn=_color,
@@ -999,7 +997,7 @@ async def async_setup_qidi_box_sensors(coordinator, entry, async_add_entities):
         sensors += QIDI_BOX_CHANGE_SENSORS
     coordinator.load_sensor_data(sensors)
     await coordinator.async_refresh_new_data()
-    async_add_entities([FilamentSensor(coordinator, entry, desc) for desc in sensors])
+    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
 
 
 def _qidi_box_status(sensor):
@@ -1030,7 +1028,7 @@ def create_qidi_box_slot_sensor_description(slot_index):
         except KeyError:
             return {}
 
-    return FilamentSensorDescription(
+    return MoonrakerSensorDescription(
         key=f"box_slot{slot_index}_filament",
         name=f"Box Slot {slot_index + 1} Filament",
         value_fn=lambda sensor: qidi_box.slot_filament(
@@ -1048,7 +1046,7 @@ def create_qidi_box_slot_sensor_description(slot_index):
 
 
 QIDI_BOX_CHANGE_SENSORS = [
-    FilamentSensorDescription(
+    MoonrakerSensorDescription(
         key="box_filament_change",
         name="Box Filament Change",
         value_fn=lambda sensor: qidi_box.change_state(
@@ -1065,7 +1063,7 @@ QIDI_BOX_CHANGE_SENSORS = [
         ],
         icon="mdi:swap-horizontal-circle-outline",
     ),
-    FilamentSensorDescription(
+    MoonrakerSensorDescription(
         key="box_warnings",
         name="Box Warnings",
         value_fn=lambda sensor: len(
@@ -1076,6 +1074,66 @@ QIDI_BOX_CHANGE_SENSORS = [
         icon="mdi:alert-outline",
     ),
 ]
+
+
+def _print_exception_message(sensor):
+    """Return the reason the printer gives for stopping, or an empty string."""
+    exception = sensor.coordinator.data["status"]["print_stats"]["exception"]
+    if not isinstance(exception, dict):
+        return ""
+    return exception.get("message") or ""
+
+
+def _print_exception_attributes(sensor):
+    """Return the exception's id and level, so automations need not match text."""
+    exception = sensor.coordinator.data["status"]["print_stats"].get("exception")
+    if not isinstance(exception, dict):
+        return {}
+    return {key: exception[key] for key in ("id", "level") if key in exception}
+
+
+async def async_setup_print_exception_sensor(coordinator, entry, async_add_entities):
+    """Set up the print exception sensor on printers that report one.
+
+    `print_stats.exception` is not an upstream Klipper field. Snapmaker's firmware
+    reports it and leaves `print_stats.message` empty, so without it a filament
+    runout arrives as a bare "paused" with no reason attached.
+    """
+    try:
+        query = await coordinator.async_fetch_data(
+            METHODS.PRINTER_OBJECTS_QUERY,
+            {OBJ: {"print_stats": ["exception"]}},
+        )
+    except UpdateFailed:
+        _LOGGER.debug(
+            "`print_stats.exception` query failed, don't setup Print Exception sensor"
+        )
+        return
+
+    print_stats = (query.get("status") or {}).get("print_stats") or {}
+
+    # Klipper leaves out a field it does not know, and the object is empty while
+    # nothing is wrong, so the key's presence decides this, not its value.
+    if "exception" not in print_stats:
+        _LOGGER.debug(
+            "`print_stats.exception` is not reported, don't setup Print Exception sensor"
+        )
+        return
+
+    sensors = [
+        MoonrakerSensorDescription(
+            key="print_exception",
+            name="Current Print Exception",
+            value_fn=_print_exception_message,
+            extra_state_fn=_print_exception_attributes,
+            subscriptions=[("print_stats", "exception")],
+            icon="mdi:printer-alert",
+        )
+    ]
+
+    coordinator.load_sensor_data(sensors)
+    await coordinator.async_refresh_new_data()
+    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
 
 
 async def _machine_update_updater(coordinator):
@@ -1160,6 +1218,7 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
             self._attr_available = False
         self._attr_icon = description.icon
         self._attr_native_unit_of_measurement = description.unit
+        self._attr_extra_state_attributes = description.extra_state_fn(self)
 
     @property
     def available(self) -> bool:
@@ -1169,6 +1228,7 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
+        self._attr_extra_state_attributes = self.entity_description.extra_state_fn(self)
         try:
             self._attr_native_value = self.entity_description.value_fn(self)
         except (KeyError, IndexError, TypeError):
@@ -1191,21 +1251,6 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
         if state == PRINTSTATES.STANDBY.value:
             return "" if isinstance(value, str) else 0.0
         return value
-
-
-class FilamentSensor(MoonrakerSensor):
-    """Filament sensor with extra attributes for the filament details."""
-
-    def __init__(self, coordinator, entry, description):
-        """Init."""
-        super().__init__(coordinator, entry, description)
-        self._attr_extra_state_attributes = self.entity_description.extra_state_fn(self)
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self._attr_extra_state_attributes = self.entity_description.extra_state_fn(self)
-        super()._handle_coordinator_update()
 
 
 def calculate_print_speed(data):
@@ -1291,6 +1336,22 @@ def _as_float(value) -> float | None:
         return None
 
 
+def _is_multi_plate_secondary(virtual_sdcard: dict, print_stats: dict) -> bool:
+    """Return True when printing a plate other than plate 1 of a multi-plate file.
+
+    Neither field is part of standard Klipper; vendor firmware such as Qidi's
+    (seen on the Q2) reports the active plate, counted from 1, in one or both.
+    """
+    for plate_index in (
+        virtual_sdcard.get("plate_index"),
+        print_stats.get("plateindex"),
+    ):
+        plate_num = _as_int(plate_index)
+        if plate_num is not None and plate_num > 1:
+            return True
+    return False
+
+
 def calculate_print_progress(data) -> float:
     """Calculate print progress using file-relative progress when available."""
     if not isinstance(data, dict):
@@ -1313,11 +1374,18 @@ def calculate_print_progress(data) -> float:
     gcode_end_byte = data.get("gcode_end_byte")
     filename = print_stats.get("filename")
 
-    if filename:
+    if filename and not _is_multi_plate_secondary(virtual_sdcard, print_stats):
         start = _as_int(gcode_start_byte)
         end = _as_int(gcode_end_byte)
         position = _as_int(file_position)
-        if start is not None and end is not None and position is not None:
+        # Offsets past the end of the file being read cannot belong to it.
+        file_size = _as_int(virtual_sdcard.get("file_size"))
+        if (
+            start is not None
+            and end is not None
+            and position is not None
+            and (file_size is None or file_size <= 0 or end <= file_size)
+        ):
             if end > start and end > 0:
                 if position <= start:
                     return 0.0

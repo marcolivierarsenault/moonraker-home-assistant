@@ -732,6 +732,130 @@ async def test_calculate_print_progress_invalid_status():
     assert calculate_print_progress(None) == 0.0
 
 
+async def test_calculate_print_progress_multi_plate_secondary_uses_status():
+    """Secondary plates in multi-plate files should not use plate 1 byte offsets."""
+    data = {
+        "gcode_start_byte": 19813,
+        "gcode_end_byte": 4787415,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "2",
+            },
+            "virtual_sdcard": {
+                "file_position": 7390167,
+                "file_size": 11143159,
+                "plate_index": "2",
+                "progress": 0.6632,
+            },
+            "display_status": {"progress": 0.62},
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.62)
+
+
+async def test_calculate_print_progress_multi_plate_first_plate_uses_offsets():
+    """Plate 1 of a multi-plate file keeps the file-relative calculation."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "1",
+            },
+            "virtual_sdcard": {
+                "file_position": 600,
+                "file_size": 5000,
+                "plate_index": "1",
+                "progress": 0.12,
+            },
+            "display_status": {"progress": 0.1},
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.5)
+
+
+async def test_calculate_print_progress_zero_file_size_uses_offsets():
+    """A zero file_size is treated as unknown and does not block the offsets."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {"filename": "model.gcode"},
+            "virtual_sdcard": {
+                "file_position": 350,
+                "file_size": 0,
+                "progress": 0.9,
+            },
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.25)
+
+
+async def test_calculate_print_progress_multi_plate_print_stats_plateindex():
+    """Verify plateindex in print_stats triggers fallback when > 1."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "3",
+            },
+            "virtual_sdcard": {
+                "file_position": 600,
+                "progress": 0.42,
+            },
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.42)
+
+
+async def test_calculate_print_progress_multi_plate_indexes_disagree():
+    """Either plate field above 1 triggers the fallback, even if the other is unusable."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 1100,
+        "status": {
+            "print_stats": {
+                "filename": "model.gcode.3mf",
+                "plateindex": "2",
+            },
+            "virtual_sdcard": {
+                "file_position": 600,
+                "plate_index": "unknown",
+                "progress": 0.42,
+            },
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.42)
+
+
+async def test_calculate_print_progress_end_byte_exceeds_file_size():
+    """Fallback when metadata gcode_end_byte exceeds virtual_sdcard file_size."""
+    data = {
+        "gcode_start_byte": 100,
+        "gcode_end_byte": 5000,
+        "status": {
+            "print_stats": {"filename": "model.gcode.3mf"},
+            "virtual_sdcard": {
+                "file_position": 1000,
+                "file_size": 2000,
+                "progress": 0.5,
+            },
+            "display_status": {"progress": 0.48},
+        },
+    }
+
+    assert calculate_print_progress(data) == pytest.approx(0.48)
+
+
 async def test_no_history_data(
     hass,
     get_data,
@@ -1850,3 +1974,103 @@ def test_calculate_memory_used():
         "status": {"system_stats": {"memavail": 25}},
     }
     assert calculate_memory_used(data) == 75
+
+
+async def _setup_with_print_exception(hass, get_default_api_response, exception):
+    """Set up the integration with print_stats reporting the given exception."""
+
+    def _call_method_side_effect(method, *args, **kwargs):
+        if method == "server.spoolman.status":
+            return {"error": "not configured"}
+        response = {**get_default_api_response}
+        response["status"] = {
+            **get_default_api_response["status"],
+            "print_stats": {
+                **get_default_api_response["status"]["print_stats"],
+                "exception": exception,
+            },
+        }
+        return response
+
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_call_method_side_effect,
+    ):
+        config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+        config_entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+    return config_entry
+
+
+async def test_print_exception_sensor_created(hass, get_default_api_response):
+    """Report the reason the printer gives for stopping."""
+    await _setup_with_print_exception(
+        hass,
+        get_default_api_response,
+        {"id": 523, "message": "e0_filament runout", "level": 2},
+    )
+
+    state = hass.states.get("sensor.mainsail_current_print_exception")
+    assert state is not None
+    assert state.state == "e0_filament runout"
+    assert state.attributes["id"] == 523
+    assert state.attributes["level"] == 2
+
+
+async def test_print_exception_sensor_empty_exception(hass, get_default_api_response):
+    """An empty exception object still gets a sensor, with nothing to report."""
+    await _setup_with_print_exception(hass, get_default_api_response, {})
+
+    state = hass.states.get("sensor.mainsail_current_print_exception")
+    assert state.state == ""
+    assert "id" not in state.attributes
+    assert "level" not in state.attributes
+
+
+async def test_print_exception_sensor_not_a_mapping(hass, get_default_api_response):
+    """An exception that is not an object reports no message."""
+    await _setup_with_print_exception(hass, get_default_api_response, "runout")
+
+    state = hass.states.get("sensor.mainsail_current_print_exception")
+    assert state.state == ""
+    assert "id" not in state.attributes
+
+
+async def test_print_exception_sensor_not_created_without_field(hass):
+    """Klipper does not report print_stats.exception, so there is no sensor."""
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.mainsail_current_print_exception") is None
+    assert hass.states.get("sensor.mainsail_bed_temperature") is not None
+
+
+async def test_print_exception_sensor_query_failure(
+    hass, get_default_api_response, caplog
+):
+    """A failing exception probe does not abort sensor setup."""
+
+    def _call_method_side_effect(method, *args, **kwargs):
+        if method == "server.spoolman.status":
+            return {"error": "not configured"}
+        if method == "printer.objects.query" and kwargs.get("objects") == {
+            "print_stats": ["exception"]
+        }:
+            raise TimeoutError
+        return {**get_default_api_response}
+
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_call_method_side_effect,
+    ):
+        config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+        config_entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.mainsail_current_print_exception") is None
+    assert hass.states.get("sensor.mainsail_bed_temperature") is not None
+    assert "Error while setting up moonraker platform" not in caplog.text
