@@ -86,9 +86,11 @@ record many more states than before. If Klipper restarts or the connection
 drops, the integration subscribes to the changes again once the printer is
 back.
 
-When Klipper shuts down or disconnects from Moonraker, the printer's entities
-become unavailable right away instead of at the next poll. When Klipper is
-ready again, the integration fetches fresh data straight away.
+When Klipper disconnects from Moonraker, the printer's entities become
+unavailable right away instead of at the next poll. When Klipper shuts down
+(for example after an emergency stop) or is ready again, the integration
+fetches fresh data straight away, so the printer state shows ``shutdown`` or
+``ready`` within a second or two and Firmware Restart can be pressed at once.
 
 The details of the printed file, such as the slicer's estimates and the
 thumbnail path, are fetched when a print starts or changes state and when

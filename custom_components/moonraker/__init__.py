@@ -205,6 +205,7 @@ def _normalize_gcode_path(filename: str | None) -> tuple[str, str | None]:
             root = _GCODE_ROOT
             normalized = normalized[idx + len(marker) :]
 
+    normalized = normalized.lstrip("/")
     if any(part in ("", ".", "..") for part in normalized.split("/")):
         return "", root
 
@@ -870,7 +871,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._setup_cache_lock = asyncio.Lock()
         # Moonraker system information, fetched once per entry
         self._system_info: dict[str, Any] | None = None
-        # Counts Klippy shutdown/disconnect notifications
+        # Counts Klippy disconnect notifications
         self._klippy_down_count = 0
         # Push updates: set once the status subscription is wanted (after
         # setup), so it is restored when Klippy restarts or we reconnect.
@@ -946,7 +947,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         for updater in updaters:
             data.update(await updater(self))
         if self._klippy_down_count != klippy_down_count:
-            # Klippy went down while this update ran; its data is outdated.
+            # Klippy disconnected while this update ran; its data is outdated.
             raise UpdateFailed(str(self.last_exception))
 
         if "status" in data:
@@ -1345,13 +1346,17 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             self._async_resubscribe()
             await self.async_request_refresh()
             return
-        if method in (NOTIFY_KLIPPY_DISCONNECTED, NOTIFY_KLIPPY_SHUTDOWN):
+        if method == NOTIFY_KLIPPY_SHUTDOWN:
+            # Klippy still answers, so entities show the shutdown state and
+            # Firmware Restart stays usable.
+            await self.async_request_refresh()
+            return
+        if method == NOTIFY_KLIPPY_DISCONNECTED:
             # Entities are unavailable until the next successful update. Not
             # logged as an error: Klipper restarts are routine.
-            reason = method.removeprefix("notify_klippy_")
-            _LOGGER.debug("Klippy %s, marking entities unavailable", reason)
+            _LOGGER.debug("Klippy disconnected, marking entities unavailable")
             self._klippy_down_count += 1
-            self.last_exception = UpdateFailed(f"Klippy {reason}")
+            self.last_exception = UpdateFailed("Klippy disconnected")
             if self.last_update_success:
                 self.last_update_success = False
                 self.async_update_listeners()

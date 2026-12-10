@@ -53,13 +53,15 @@ async def _polls(hass, coordinator, call_method, polls: int) -> None:
     await hass.async_block_till_done()
 
 
-async def test_update_running_when_klippy_goes_down(hass, get_default_api_response):
-    """An update that ran while Klippy went down doesn't bring entities back."""
+async def test_update_running_when_klippy_disconnects(hass, get_default_api_response):
+    """An update that ran while Klippy disconnected doesn't bring entities back."""
     config_entry, coordinator = await _setup(hass)
 
     async def _call_method(method, *args, **kwargs):
         if method == METHODS.PRINTER_INFO.value:
-            await coordinator.moonraker.on_notification(NOTIFY_KLIPPY_SHUTDOWN, None)
+            await coordinator.moonraker.on_notification(
+                NOTIFY_KLIPPY_DISCONNECTED, None
+            )
         return get_default_api_response
 
     with patch("moonraker_api.MoonrakerClient.call_method", side_effect=_call_method):
@@ -113,32 +115,49 @@ async def test_system_info_non_dict_reply(hass):
     assert await async_unload_entry(hass, config_entry)
 
 
-@pytest.mark.parametrize(
-    "notification", [NOTIFY_KLIPPY_SHUTDOWN, NOTIFY_KLIPPY_DISCONNECTED]
-)
-async def test_klippy_down_marks_unavailable(hass, notification):
-    """Entities are unavailable right away when Klippy goes down."""
+async def test_klippy_disconnected_marks_unavailable(hass):
+    """Entities are unavailable right away when Klippy disconnects."""
     config_entry, coordinator = await _setup(hass)
     assert hass.states.get(EXTRUDER).state != STATE_UNAVAILABLE
 
-    await coordinator.moonraker.on_notification(notification, None)
+    await coordinator.moonraker.on_notification(NOTIFY_KLIPPY_DISCONNECTED, None)
     await hass.async_block_till_done()
     assert hass.states.get(EXTRUDER).state == STATE_UNAVAILABLE
-    assert str(coordinator.last_exception) == (
-        f"Klippy {notification.removeprefix('notify_klippy_')}"
-    )
+    assert str(coordinator.last_exception) == "Klippy disconnected"
 
     # A second notification while unavailable changes nothing.
     with patch.object(coordinator, "async_update_listeners") as update:
-        await coordinator.moonraker.on_notification(notification, None)
+        await coordinator.moonraker.on_notification(NOTIFY_KLIPPY_DISCONNECTED, None)
     update.assert_not_called()
+    assert await async_unload_entry(hass, config_entry)
+
+
+async def test_klippy_shutdown_refreshes(hass, get_default_api_response):
+    """A Klippy shutdown refreshes at once and keeps entities available."""
+    config_entry, coordinator = await _setup(hass)
+
+    with (
+        patch(
+            "moonraker_api.MoonrakerClient.call_method",
+            return_value=get_default_api_response,
+        ),
+        patch.object(
+            coordinator, "async_request_refresh", wraps=coordinator.async_refresh
+        ) as refresh,
+    ):
+        await coordinator.moonraker.on_notification(NOTIFY_KLIPPY_SHUTDOWN, None)
+        await hass.async_block_till_done()
+
+    refresh.assert_called_once()
+    assert coordinator.last_update_success
+    assert hass.states.get(EXTRUDER).state != STATE_UNAVAILABLE
     assert await async_unload_entry(hass, config_entry)
 
 
 async def test_klippy_ready_refreshes(hass, get_default_api_response):
     """Klippy becoming ready brings entities back without waiting for a poll."""
     config_entry, coordinator = await _setup(hass)
-    await coordinator.moonraker.on_notification(NOTIFY_KLIPPY_SHUTDOWN, None)
+    await coordinator.moonraker.on_notification(NOTIFY_KLIPPY_DISCONNECTED, None)
     await hass.async_block_till_done()
     assert hass.states.get(EXTRUDER).state == STATE_UNAVAILABLE
 
