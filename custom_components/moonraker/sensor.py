@@ -23,6 +23,7 @@ from homeassistant.const import (
 from homeassistant.core import callback
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
+from . import qidi_box
 from .const import (
     DOMAIN,
     METHODS,
@@ -60,12 +61,6 @@ class MoonrakerSensorDescription(SensorEntityDescription):
     unit: str | None = None
     device_class: str | None = None
     subscriptions: list | None = None
-
-
-@dataclass(frozen=True)
-class U1ExtruderFilamentSensorDescription(MoonrakerSensorDescription):
-    """Class describing U1 filament color sensor, with an additional extra_state_fn."""
-
     extra_state_fn: Callable = lambda sensor: None
 
 
@@ -362,6 +357,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
     await async_setup_queue_sensors(coordinator, entry, async_add_entities)
     await async_setup_spoolman_sensors(coordinator, entry, async_add_entities)
     await async_setup_u1_sensors(coordinator, entry, async_add_entities)
+    await async_setup_qidi_box_sensors(coordinator, entry, async_add_entities)
+    await async_setup_print_exception_sensor(coordinator, entry, async_add_entities)
 
 
 async def _machine_system_info_updater(coordinator):
@@ -874,7 +871,14 @@ async def async_setup_queue_sensors(coordinator, entry, async_add_entities):
 
     coordinator.load_sensor_data(sensors)
     await coordinator.async_refresh_new_data()
-    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
+    async_add_entities(
+        [
+            (QueueSensor if desc.key == "queue_count" else MoonrakerSensor)(
+                coordinator, entry, desc
+            )
+            for desc in sensors
+        ]
+    )
 
 
 async def _spoolman_updater(coordinator):
@@ -947,9 +951,7 @@ async def async_setup_u1_sensors(coordinator, entry, async_add_entities):
 
     coordinator.load_sensor_data(sensors)
     await coordinator.async_refresh_new_data()
-    async_add_entities(
-        [U1ExtruderFilamentSensor(coordinator, entry, desc) for desc in sensors]
-    )
+    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
 
 
 def create_u1_filament_sensor_description(extruder_index):
@@ -969,7 +971,7 @@ def create_u1_filament_sensor_description(extruder_index):
                 attributes[field.replace("filament_", "")] = value
         return attributes
 
-    return U1ExtruderFilamentSensorDescription(
+    return MoonrakerSensorDescription(
         key=f"e{extruder_index}_filament_info",
         name=f"E{extruder_index} Filament Info",
         value_fn=_color,
@@ -979,6 +981,162 @@ def create_u1_filament_sensor_description(extruder_index):
         ],
         icon="mdi:format-color-highlight",
     )
+
+
+async def async_setup_qidi_box_sensors(coordinator, entry, async_add_entities):
+    """QIDI Box slot filament sensors, one per slot the printer reports."""
+    try:
+        object_list = await coordinator.async_get_printer_objects_list()
+    except UpdateFailed:
+        _LOGGER.debug("Printer object list failed, don't set up QIDI Box sensors")
+        return
+    objects = object_list.get("objects", [])
+    indices = qidi_box.slot_indices(objects)
+    if not indices:
+        return
+
+    sensors = [create_qidi_box_slot_sensor_description(i) for i in indices]
+    if "multi_color_controller" in objects:
+        sensors += QIDI_BOX_CHANGE_SENSORS
+    coordinator.load_sensor_data(sensors)
+    await coordinator.async_refresh_new_data()
+    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
+
+
+def _qidi_box_status(sensor):
+    """Return the printer's status while the Box reports, else raise KeyError.
+
+    A Box that is off or still starting reports an empty ``box_extras`` while
+    ``save_variables`` keeps the last filaments: those are not loaded spools.
+    """
+    status = sensor.coordinator.data["status"]
+    if not status.get("box_extras"):
+        raise KeyError("box_extras")
+    return status
+
+
+def _qidi_box_warning_attributes(sensor):
+    try:
+        return {"warnings": qidi_box.box_warnings(sensor.coordinator.data["status"])}
+    except KeyError:
+        return {}
+
+
+def create_qidi_box_slot_sensor_description(slot_index):
+    """Create the filament sensor of QIDI Box slot ``slot_index`` (0-based)."""
+
+    def _attributes(sensor):
+        try:
+            return qidi_box.slot_attributes(_qidi_box_status(sensor), slot_index)
+        except KeyError:
+            return {}
+
+    return MoonrakerSensorDescription(
+        key=f"box_slot{slot_index}_filament",
+        name=f"Box Slot {slot_index + 1} Filament",
+        value_fn=lambda sensor: qidi_box.slot_filament(
+            _qidi_box_status(sensor), slot_index
+        ),
+        extra_state_fn=_attributes,
+        subscriptions=[
+            ("box_extras", "boxes"),
+            ("box_extras", "loaded_slot"),
+            ("save_variables", "variables"),
+            (f"box_stepper slot{slot_index}", "runout_button"),
+        ],
+        icon="mdi:printer-3d-nozzle",
+    )
+
+
+QIDI_BOX_CHANGE_SENSORS = [
+    MoonrakerSensorDescription(
+        key="box_filament_change",
+        name="Box Filament Change",
+        value_fn=lambda sensor: qidi_box.change_state(
+            sensor.coordinator.data["status"]
+        ),
+        extra_state_fn=lambda sensor: qidi_box.change_attributes(
+            sensor.coordinator.data["status"]
+        ),
+        subscriptions=[
+            ("multi_color_controller", "task"),
+            ("multi_color_controller", "operation"),
+            ("box_extras", "is_tool_change"),
+            ("box_extras", "loaded_slot"),
+        ],
+        icon="mdi:swap-horizontal-circle-outline",
+    ),
+    MoonrakerSensorDescription(
+        key="box_warnings",
+        name="Box Warnings",
+        value_fn=lambda sensor: len(
+            qidi_box.box_warnings(sensor.coordinator.data["status"])
+        ),
+        extra_state_fn=_qidi_box_warning_attributes,
+        subscriptions=[("multi_color_controller", "box_warning_info")],
+        icon="mdi:alert-outline",
+    ),
+]
+
+
+def _print_exception_message(sensor):
+    """Return the reason the printer gives for stopping, or an empty string."""
+    exception = sensor.coordinator.data["status"]["print_stats"]["exception"]
+    if not isinstance(exception, dict):
+        return ""
+    return exception.get("message") or ""
+
+
+def _print_exception_attributes(sensor):
+    """Return the exception's id and level, so automations need not match text."""
+    exception = sensor.coordinator.data["status"]["print_stats"].get("exception")
+    if not isinstance(exception, dict):
+        return {}
+    return {key: exception[key] for key in ("id", "level") if key in exception}
+
+
+async def async_setup_print_exception_sensor(coordinator, entry, async_add_entities):
+    """Set up the print exception sensor on printers that report one.
+
+    `print_stats.exception` is not an upstream Klipper field. Snapmaker's firmware
+    reports it and leaves `print_stats.message` empty, so without it a filament
+    runout arrives as a bare "paused" with no reason attached.
+    """
+    try:
+        query = await coordinator.async_fetch_data(
+            METHODS.PRINTER_OBJECTS_QUERY,
+            {OBJ: {"print_stats": ["exception"]}},
+        )
+    except UpdateFailed:
+        _LOGGER.debug(
+            "`print_stats.exception` query failed, don't setup Print Exception sensor"
+        )
+        return
+
+    print_stats = (query.get("status") or {}).get("print_stats") or {}
+
+    # Klipper leaves out a field it does not know, and the object is empty while
+    # nothing is wrong, so the key's presence decides this, not its value.
+    if "exception" not in print_stats:
+        _LOGGER.debug(
+            "`print_stats.exception` is not reported, don't setup Print Exception sensor"
+        )
+        return
+
+    sensors = [
+        MoonrakerSensorDescription(
+            key="print_exception",
+            name="Current Print Exception",
+            value_fn=_print_exception_message,
+            extra_state_fn=_print_exception_attributes,
+            subscriptions=[("print_stats", "exception")],
+            icon="mdi:printer-alert",
+        )
+    ]
+
+    coordinator.load_sensor_data(sensors)
+    await coordinator.async_refresh_new_data()
+    async_add_entities([MoonrakerSensor(coordinator, entry, desc) for desc in sensors])
 
 
 async def _machine_update_updater(coordinator):
@@ -1063,6 +1221,7 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
             self._attr_available = False
         self._attr_icon = description.icon
         self._attr_native_unit_of_measurement = description.unit
+        self._attr_extra_state_attributes = description.extra_state_fn(self)
 
     @property
     def available(self) -> bool:
@@ -1072,6 +1231,7 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
+        self._attr_extra_state_attributes = self.entity_description.extra_state_fn(self)
         try:
             self._attr_native_value = self.entity_description.value_fn(self)
         except (KeyError, IndexError, TypeError):
@@ -1094,21 +1254,6 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
         if state == PRINTSTATES.STANDBY.value:
             return "" if isinstance(value, str) else 0.0
         return value
-
-
-class U1ExtruderFilamentSensor(MoonrakerSensor):
-    """U1 Extruder Filament Sensor with extra attributes for filament details."""
-
-    def __init__(self, coordinator, entry, description):
-        """Init."""
-        super().__init__(coordinator, entry, description)
-        self._attr_extra_state_attributes = self.entity_description.extra_state_fn(self)
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self._attr_extra_state_attributes = self.entity_description.extra_state_fn(self)
-        super()._handle_coordinator_update()
 
 
 def calculate_print_speed(data):
@@ -1462,3 +1607,23 @@ def calculate_memory_used(data):
     total_memory = data["system_info"]["cpu_info"]["total_memory"]
     memory_used = total_memory - data["status"]["system_stats"]["memavail"]
     return memory_used / total_memory * 100
+
+
+class QueueSensor(MoonrakerSensor):
+    """Number of queued jobs, with the queued files as an attribute."""
+
+    # Changes with every queued job; history has the count already.
+    _unrecorded_attributes = frozenset({"jobs"})
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Return the queued files, in the order they will print."""
+        queue = self.coordinator.data.get("queue")
+        jobs = queue.get("queued_jobs") if isinstance(queue, dict) else None
+        return {
+            "jobs": [
+                job["filename"]
+                for job in (jobs if isinstance(jobs, list) else ())
+                if isinstance(job, dict) and isinstance(job.get("filename"), str)
+            ]
+        }

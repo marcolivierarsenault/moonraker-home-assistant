@@ -22,3 +22,56 @@ send_gcode:
       default: true
       selector:
         boolean:
+job_queue:
+  name: "Job queue"
+  description: "Add a file on the printer to Moonraker's job queue, or remove it. Start the queue with the Start Print from Queue button. Moonraker keeps the queue in memory, so it is empty again after the printer restarts."
+  fields:
+    device_id:
+      name: "Printer"
+      description: "Moonraker device whose queue to change"
+      required: true
+      selector:
+        device:
+          integration: moonraker
+    action:
+      name: "Action"
+      description: "add puts the file at the end of the queue; remove takes out its first queued job"
+      required: true
+      example: "add"
+      selector:
+        select:
+          options:
+            - "add"
+            - "remove"
+    filename:
+      name: "File"
+      description: "Name of the file in the printer's gcodes folder, as the List print files action returns it. Files in subfolders include the folder, for example: parts/bracket.gcode"
+      required: true
+      example: "benchy.gcode"
+      selector:
+        text:
+list_files:
+  name: "List print files"
+  description: "Return the print files in a folder of the printer's gcodes, newest first, with their details. Use the response in an automation or script, for example to fill a dropdown. Asks the printer each time, so the printer must be on."
+  fields:
+    device_id:
+      name: "Printer"
+      description: "Moonraker device whose files to list"
+      required: true
+      selector:
+        device:
+          integration: moonraker
+    path:
+      name: "Folder"
+      description: "Folder inside gcodes, for example: parts. Leave empty for the top of gcodes."
+      required: false
+      example: "parts"
+      selector:
+        text:
+    recursive:
+      name: "Include subfolders"
+      description: "Also list the files in the folder's subfolders"
+      required: false
+      default: false
+      selector:
+        boolean:
