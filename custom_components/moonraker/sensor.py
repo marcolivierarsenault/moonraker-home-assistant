@@ -1197,8 +1197,8 @@ def _as_float(value) -> float | None:
 def _is_multi_plate_secondary(virtual_sdcard: dict, print_stats: dict) -> bool:
     """Return True when printing a plate other than plate 1 of a multi-plate file.
 
-    Neither field is part of standard Klipper; some vendor firmware reports the
-    active plate, counted from 1, in one or both of them.
+    Neither field is part of standard Klipper; vendor firmware such as Qidi's
+    (seen on the Q2) reports the active plate, counted from 1, in one or both.
     """
     for plate_index in (
         virtual_sdcard.get("plate_index"),
