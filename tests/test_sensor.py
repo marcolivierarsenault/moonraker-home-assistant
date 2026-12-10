@@ -1819,3 +1819,103 @@ async def test_optional_sensors_follow_up_query_error(hass, get_default_api_resp
     assert hass.states.get("sensor.mainsail_heater_fan_rpm") is None
     assert hass.states.get("sensor.mainsail_fan_rpm") is None
     assert hass.states.get("sensor.mainsail_bed_temperature") is not None
+
+
+async def _setup_with_print_exception(hass, get_default_api_response, exception):
+    """Set up the integration with print_stats reporting the given exception."""
+
+    def _call_method_side_effect(method, *args, **kwargs):
+        if method == "server.spoolman.status":
+            return {"error": "not configured"}
+        response = {**get_default_api_response}
+        response["status"] = {
+            **get_default_api_response["status"],
+            "print_stats": {
+                **get_default_api_response["status"]["print_stats"],
+                "exception": exception,
+            },
+        }
+        return response
+
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_call_method_side_effect,
+    ):
+        config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+        config_entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+    return config_entry
+
+
+async def test_print_exception_sensor_created(hass, get_default_api_response):
+    """Report the reason the printer gives for stopping."""
+    await _setup_with_print_exception(
+        hass,
+        get_default_api_response,
+        {"id": 523, "message": "e0_filament runout", "level": 2},
+    )
+
+    state = hass.states.get("sensor.mainsail_current_print_exception")
+    assert state is not None
+    assert state.state == "e0_filament runout"
+    assert state.attributes["id"] == 523
+    assert state.attributes["level"] == 2
+
+
+async def test_print_exception_sensor_empty_exception(hass, get_default_api_response):
+    """An empty exception object still gets a sensor, with nothing to report."""
+    await _setup_with_print_exception(hass, get_default_api_response, {})
+
+    state = hass.states.get("sensor.mainsail_current_print_exception")
+    assert state.state == ""
+    assert "id" not in state.attributes
+    assert "level" not in state.attributes
+
+
+async def test_print_exception_sensor_not_a_mapping(hass, get_default_api_response):
+    """An exception that is not an object reports no message."""
+    await _setup_with_print_exception(hass, get_default_api_response, "runout")
+
+    state = hass.states.get("sensor.mainsail_current_print_exception")
+    assert state.state == ""
+    assert "id" not in state.attributes
+
+
+async def test_print_exception_sensor_not_created_without_field(hass):
+    """Klipper does not report print_stats.exception, so there is no sensor."""
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.mainsail_current_print_exception") is None
+    assert hass.states.get("sensor.mainsail_bed_temperature") is not None
+
+
+async def test_print_exception_sensor_query_failure(
+    hass, get_default_api_response, caplog
+):
+    """A failing exception probe does not abort sensor setup."""
+
+    def _call_method_side_effect(method, *args, **kwargs):
+        if method == "server.spoolman.status":
+            return {"error": "not configured"}
+        if method == "printer.objects.query" and kwargs.get("objects") == {
+            "print_stats": ["exception"]
+        }:
+            raise TimeoutError
+        return {**get_default_api_response}
+
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_call_method_side_effect,
+    ):
+        config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+        config_entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.mainsail_current_print_exception") is None
+    assert hass.states.get("sensor.mainsail_bed_temperature") is not None
+    assert "Error while setting up moonraker platform" not in caplog.text
