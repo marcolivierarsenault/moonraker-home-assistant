@@ -12,7 +12,13 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -47,6 +53,7 @@ from .const import (
     TIMEOUT,
     PRINTSTATES,
 )
+from .files import parse_file_list
 from .sensor import SENSORS
 
 # How long send_gcode with wait: false waits for the printer to reject a script
@@ -57,11 +64,50 @@ SEND_GCODE_SCHEMA = vol.Schema(
     {vol.Optional("wait", default=True): cv.boolean}, extra=vol.ALLOW_EXTRA
 )
 
+
+def _nonblank(value: str) -> str:
+    """Reject a blank value without changing it: a filename can end in spaces."""
+    if not value.strip():
+        raise vol.Invalid("must not be blank")
+    return value
+
+
+# The printer comes in device_id, a field in services.yaml. Calls can also
+# give it as target: {device_id: ...}, which Home Assistant merges into the data.
+_PRINTER_FIELD = {
+    vol.Required("device_id", msg="choose a Moonraker printer"): vol.Any(
+        cv.string, [cv.string]
+    )
+}
+
+JOB_QUEUE_SCHEMA = vol.Schema(
+    {
+        **_PRINTER_FIELD,
+        vol.Required("action"): vol.In(["add", "remove"]),
+        vol.Required("filename"): vol.All(cv.string, _nonblank),
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
+LIST_FILES_SCHEMA = vol.Schema(
+    {
+        **_PRINTER_FIELD,
+        vol.Optional("path", default=""): cv.string,
+        vol.Optional("recursive", default=False): cv.boolean,
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
 _LOGGER = logging.getLogger(__name__)
 
 _LOGGER.debug("loading moonraker init")
 
 _GCODE_ROOT = "gcodes"
+
+# How many folder levels below the chosen folder a recursive listing reads.
+# Moonraker doesn't say which folders are symlinks, so this stops a link that
+# points back up from making the walk go on forever.
+MAX_LIST_DEPTH = 10
 
 
 def _quiet_unreachable_logs(entry: ConfigEntry) -> bool:
@@ -283,6 +329,126 @@ async def _async_send_gcode(
         task.result()
 
 
+async def _async_change_queue(coordinator, name: str, action: str, filename: str):
+    """Add a file to the printer's job queue, or remove it.
+
+    Changes on one printer run one at a time, so two removes of the same file
+    remove two jobs instead of the same one twice.
+    """
+    async with coordinator.queue_lock:
+        if action == "add":
+            await _async_queue_call(
+                coordinator,
+                METHODS.SERVER_JOB_QUEUE_POST_JOB,
+                {"filenames": [filename], "reset": False},
+                f"Could not add {filename} to the queue on {name}",
+            )
+        else:
+            job_id = await _async_queued_job_id(coordinator, name, filename)
+            await _async_queue_call(
+                coordinator,
+                METHODS.SERVER_JOB_QUEUE_DELETE_JOB,
+                {"job_ids": [job_id]},
+                f"Could not remove {filename} from the queue on {name}",
+            )
+    await coordinator.async_refresh()
+
+
+async def _async_queue_call(
+    coordinator, method: METHODS, params: dict, failure: str
+) -> None:
+    """Send a queue change, saying what failed if Moonraker refuses it."""
+    try:
+        await coordinator.async_send_data(method, params)
+    except HomeAssistantError as err:
+        raise HomeAssistantError(
+            f"{failure}: {str(err) or 'could not send the command'}"
+        ) from err
+
+
+async def _async_queued_job_id(coordinator, name: str, filename: str) -> str:
+    """Return the id of the first queued job for a file."""
+    try:
+        queue = await coordinator.async_fetch_data(
+            METHODS.SERVER_JOB_QUEUE_STATUS, quiet=True
+        )
+    except UpdateFailed as err:
+        raise HomeAssistantError(
+            f"Could not read the queue on {name}: {str(err) or 'no answer'}"
+        ) from err
+    if message := _moonraker_error_message(queue):
+        raise HomeAssistantError(f"Could not read the queue on {name}: {message}")
+    jobs = queue.get("queued_jobs") if isinstance(queue, dict) else None
+    for job in jobs if isinstance(jobs, list) else ():
+        if isinstance(job, dict) and job.get("filename") == filename:
+            job_id = job.get("job_id")
+            # Never fall back to a later job for the same file
+            if not isinstance(job_id, str) or not job_id:
+                raise HomeAssistantError(
+                    f"The queued job for {filename} on {name} has no job id"
+                )
+            return job_id
+    raise HomeAssistantError(f"{filename} is not in the queue on {name}")
+
+
+async def _async_list_files(
+    coordinator, name: str, path: str, recursive: bool
+) -> dict[str, Any]:
+    """Return the print files in a folder of gcodes, newest first.
+
+    With recursive on, the files of its subfolders too, down to
+    MAX_LIST_DEPTH levels. Filenames include their folder, as the job_queue
+    action takes them.
+    """
+    found: list[Any] = []
+    folders: list[str] = []
+    pending = [(path.strip("/"), 0)]
+    while pending:
+        folder, depth = pending.pop(0)
+        listing = await _async_list_folder(coordinator, name, folder)
+        prefix = f"{folder}/" if folder else ""
+        # parse_file_list decides which files to keep; only add the folder here
+        found.extend(
+            {**item, "filename": prefix + item["filename"]}
+            if isinstance(item, dict) and isinstance(item.get("filename"), str)
+            else item
+            for item in listing["files"]
+        )
+        dirs = listing.get("dirs")
+        for item in dirs if isinstance(dirs, list) else ():
+            dirname = item.get("dirname") if isinstance(item, dict) else None
+            if isinstance(dirname, str) and dirname and not dirname.startswith("."):
+                folders.append(prefix + dirname)
+                if recursive and depth < MAX_LIST_DEPTH:
+                    pending.append((prefix + dirname, depth + 1))
+                elif recursive:
+                    _LOGGER.debug(
+                        "Not listing %s on %s: more than %s folders deep",
+                        prefix + dirname,
+                        name,
+                        MAX_LIST_DEPTH,
+                    )
+    return {"files": parse_file_list({"files": found}), "folders": folders}
+
+
+async def _async_list_folder(coordinator, name: str, folder: str) -> dict[str, Any]:
+    """Return Moonraker's listing of one folder of gcodes, with file details."""
+    failure = f"Could not list the files in {folder or 'gcodes'} on {name}"
+    try:
+        listing = await coordinator.async_fetch_data(
+            METHODS.SERVER_FILES_GET_DIRECTORY,
+            {"path": f"gcodes/{folder}" if folder else "gcodes", "extended": True},
+            quiet=True,
+        )
+    except UpdateFailed as err:
+        raise HomeAssistantError(f"{failure}: {str(err) or 'no answer'}") from err
+    if message := _moonraker_error_message(listing):
+        raise HomeAssistantError(f"{failure}: {message}")
+    if not isinstance(listing, dict) or not isinstance(listing.get("files"), list):
+        raise HomeAssistantError(f"{failure}: unexpected answer")
+    return listing
+
+
 async def _async_send_gcode_to_printers(
     hass: HomeAssistant, targets: list[tuple[Any, str]], script: str, wait: bool
 ) -> list[str]:
@@ -302,6 +468,74 @@ async def _async_send_gcode_to_printers(
         # Don't make one printer's reject window delay the next printer
         results = await asyncio.gather(*(_send(*target) for target in targets))
     return [failure for failure in results if failure]
+
+
+def _resolve_printers(
+    hass: HomeAssistant, raw_device_ids: Any
+) -> list[tuple[Any, str]]:
+    """Return (coordinator, name) for each loaded printer of the given devices."""
+    dev_reg = dr.async_get(hass)
+    if isinstance(raw_device_ids, str):
+        device_ids = [raw_device_ids]
+    else:
+        device_ids = list(raw_device_ids)
+
+    processed_entries: set[str] = set()
+    targets: list[tuple[Any, str]] = []
+
+    domain_entries = hass.data.get(DOMAIN, {})
+
+    for device_id in device_ids:
+        device = dev_reg.async_get(device_id)
+        entry_ids: set[str] = set()
+
+        if device is None:
+            if device_id in domain_entries:
+                entry_ids.add(device_id)
+            else:
+                _LOGGER.warning("Unknown Moonraker device_id %s", device_id)
+                continue
+        else:
+            if hasattr(device, "config_entry_id"):
+                if device.config_entry_id:
+                    entry_ids.add(device.config_entry_id)
+            else:
+                # HA before 2026.8 has no DeviceEntry.config_entry_id.
+                entry_ids.update(getattr(device, "config_entries", None) or ())
+            if not entry_ids:
+                for domain, identifier in device.identifiers:
+                    if domain == DOMAIN:
+                        entry_ids.add(identifier)
+
+        if not entry_ids:
+            _LOGGER.warning(
+                "Moonraker device %s has no associated config entries", device_id
+            )
+            continue
+
+        for entry_id in entry_ids:
+            if entry_id not in hass.data.get(DOMAIN, {}):
+                _LOGGER.warning(
+                    "Moonraker device %s entry %s not loaded",
+                    device_id,
+                    entry_id,
+                )
+                continue
+
+            if entry_id in processed_entries:
+                continue
+
+            processed_entries.add(entry_id)
+
+            _LOGGER.debug("Using entry %s for device %s", entry_id, device_id)
+
+            coordinator = hass.data[DOMAIN][entry_id]
+            name = (
+                device and (device.name_by_user or device.name)
+            ) or coordinator.config_entry.title
+            targets.append((coordinator, name))
+
+    return targets
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
@@ -387,7 +621,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         gcode = service_call.data["gcode"]
         raw_device_ids = service_call.data["device_id"]
         wait = service_call.data["wait"]
-        dev_reg = dr.async_get(hass)
 
         if isinstance(gcode, list):
             script = "\n".join(line for line in gcode if line)
@@ -398,68 +631,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             _LOGGER.warning("Received empty G-code payload, skipping send")
             return
 
-        if isinstance(raw_device_ids, str):
-            device_ids = [raw_device_ids]
-        else:
-            device_ids = list(raw_device_ids)
-
-        processed_entries: set[str] = set()
-        targets: list[tuple[Any, str]] = []
-
-        domain_entries = hass.data.get(DOMAIN, {})
-
-        for device_id in device_ids:
-            device = dev_reg.async_get(device_id)
-            entry_ids: set[str] = set()
-
-            if device is None:
-                if device_id in domain_entries:
-                    entry_ids.add(device_id)
-                else:
-                    _LOGGER.warning("Unknown Moonraker device_id %s", device_id)
-                    continue
-            else:
-                if hasattr(device, "config_entry_id"):
-                    if device.config_entry_id:
-                        entry_ids.add(device.config_entry_id)
-                else:
-                    # HA before 2026.8 has no DeviceEntry.config_entry_id.
-                    entry_ids.update(getattr(device, "config_entries", None) or ())
-                if not entry_ids:
-                    for domain, identifier in device.identifiers:
-                        if domain == DOMAIN:
-                            entry_ids.add(identifier)
-
-            if not entry_ids:
-                _LOGGER.warning(
-                    "Moonraker device %s has no associated config entries", device_id
-                )
-                continue
-
-            for entry_id in entry_ids:
-                if entry_id not in hass.data.get(DOMAIN, {}):
-                    _LOGGER.warning(
-                        "Moonraker device %s entry %s not loaded",
-                        device_id,
-                        entry_id,
-                    )
-                    continue
-
-                if entry_id in processed_entries:
-                    continue
-
-                processed_entries.add(entry_id)
-
-                _LOGGER.debug(
-                    "Sending G-code via entry %s for device %s", entry_id, device_id
-                )
-
-                coordinator = hass.data[DOMAIN][entry_id]
-                name = (
-                    device and (device.name_by_user or device.name)
-                ) or coordinator.config_entry.title
-                targets.append((coordinator, name))
-
+        targets = _resolve_printers(hass, raw_device_ids)
         failures = await _async_send_gcode_to_printers(hass, targets, script, wait)
         if failures:
             raise HomeAssistantError(f"G-code failed on {'; '.join(failures)}")
@@ -467,6 +639,44 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     # Register the new service
     hass.services.async_register(
         DOMAIN, "send_gcode", send_gcode_service, schema=SEND_GCODE_SCHEMA
+    )
+
+    async def job_queue_service(service_call):
+        """Add a file to a printer's job queue, or remove it."""
+        targets = _resolve_printers(hass, service_call.data["device_id"])
+        if len(targets) != 1:
+            raise HomeAssistantError("Choose one loaded Moonraker printer")
+        coordinator, name = targets[0]
+        await _async_change_queue(
+            coordinator,
+            name,
+            service_call.data["action"],
+            service_call.data["filename"],
+        )
+
+    hass.services.async_register(
+        DOMAIN, "job_queue", job_queue_service, schema=JOB_QUEUE_SCHEMA
+    )
+
+    async def list_files_service(service_call: ServiceCall) -> ServiceResponse:
+        """Return the print files in a folder of a printer's gcodes."""
+        targets = _resolve_printers(hass, service_call.data["device_id"])
+        if len(targets) != 1:
+            raise HomeAssistantError("Choose one loaded Moonraker printer")
+        coordinator, name = targets[0]
+        return await _async_list_files(
+            coordinator,
+            name,
+            service_call.data["path"],
+            service_call.data["recursive"],
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        "list_files",
+        list_files_service,
+        schema=LIST_FILES_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
 
     return True
@@ -670,6 +880,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._file_details: dict[str, dict[str, Any]] = {}
         # Filename and print state the details were last fetched for
         self._file_details_for: tuple[str, str | None] | None = None
+        # Lets one job_queue action at a time read and change the queue.
+        self.queue_lock = asyncio.Lock()
         client.notification_handler = self._async_handle_notification
         # A new websocket has no subscription.
         client.connected_handler = self._async_websocket_connected

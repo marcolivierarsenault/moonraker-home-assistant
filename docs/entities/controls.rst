@@ -149,7 +149,7 @@ A series of LEDs are available by default as a light control. They are:
     - From Moonraker API (*printer.gcode.script*)
 
 
-Action (Serivce Call)
+Action (Service Call)
 ---------------------------------
 
 List of actions available to send command to the printer.
@@ -166,6 +166,16 @@ List of actions available to send command to the printer.
     - | **Target**: (DEVICE) Moonraker device to send the command to.
       | **G-Code**: Select the GCode command you want to send
       | **Wait**: Wait for the command to finish (default on)
+  * - Job queue
+    - Add a file that is on the printer to Moonraker's job queue, or remove it.
+    - | **Target**: (DEVICE) Moonraker device whose queue to change.
+      | **Action**: ``add`` puts the file at the end of the queue; ``remove`` takes out its first queued job.
+      | **File**: Name of the file in the printer's ``gcodes`` folder, as the **List print files** action returns it. Files in subfolders include the folder, for example ``parts/bracket.gcode``.
+  * - List print files
+    - Return the print files in a folder of the printer's ``gcodes``, as the action's response.
+    - | **Target**: (DEVICE) Moonraker device whose files to list.
+      | **Folder**: Folder inside ``gcodes``, for example ``parts`` (default: the top of ``gcodes``).
+      | **Include subfolders**: Also list the files in its subfolders (default off).
 
 If the printer rejects a command, for example because Klipper reports ``Must home axis first``, the action fails and shows Klipper's message. An automation or script stops at that step unless the step sets ``continue_on_error: true``.
 
@@ -174,3 +184,59 @@ The action waits for the command to finish, for up to 120 seconds. If that time 
 When several printers are selected, every printer still receives the command, and the error names each printer that failed.
 
 Buttons, numbers, switches and lights report a rejected command in the same way. Numbers, switches and lights keep showing their previous value.
+
+List print files
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The **List print files** action (``moonraker.list_files``) asks the printer for the files in one folder of ``gcodes`` and returns them as its response; nothing is read from the printer otherwise. The response has:
+
+* ``files``: the files, newest first. Each has ``filename`` (including its folder, as the **Job queue** action takes it) and, when Moonraker knows them, ``modified``, ``size``, ``estimated_time`` (seconds), ``filament_total`` (mm), ``filament_weight_total`` (g), ``filament_type``, ``filament_name`` and ``slicer``.
+* ``folders``: the subfolders found, which can be listed in turn. With **Include subfolders** on, every subfolder at any depth.
+
+Hidden files and folders, such as ``.thumbs``, are left out. A folder that doesn't exist fails the action with Moonraker's message.
+
+For example, to fill a dropdown helper (``input_select.print_files``) with the files in a ``to_print`` folder:
+
+.. code-block:: yaml
+
+   actions:
+     - action: moonraker.list_files
+       data:
+         device_id: YOUR_PRINTER_DEVICE_ID
+         path: to_print
+       response_variable: listing
+     - action: input_select.set_options
+       target:
+         entity_id: input_select.print_files
+       data:
+         options: "{{ listing.files | map(attribute='filename') | list or ['(none)'] }}"
+
+Job queue
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The **Job queue** action (``moonraker.job_queue``) changes Moonraker's job queue, and the **Start Print from Queue** button starts it. The printer then prints the queued files one after another, as it would when the queue is started from its own interface, so it runs its usual start macro for each. Moonraker's reason for refusing a change, such as a file that doesn't exist, fails the action, and removing a file that isn't queued fails too. The **Jobs in queue** sensor's ``jobs`` attribute lists the queued files.
+
+Moonraker keeps the queue in memory only, so it is empty again after the printer or Moonraker restarts. To print later, choose the file while the printer is on (for example in the dropdown above), and queue it once the printer is on again. For example, to print the chosen file at 3:00 on a printer that is already on:
+
+.. code-block:: yaml
+
+   triggers:
+     - trigger: time
+       at: "03:00:00"
+   actions:
+     - action: moonraker.job_queue
+       data:
+         device_id: YOUR_PRINTER_DEVICE_ID
+         action: add
+         filename: "{{ states('input_select.print_files') }}"
+     - action: button.press
+       target:
+         entity_id: button.my_printer_start_print_from_queue
+
+Nobody checks that the bed is clear before an unattended print starts.
+
+The printer starts a queued file with its current settings. On a printer with a multi-material unit, the filament or slot for each tool is whatever was last set on the printer, not something the file chooses, so set it on the printer before queueing. How that is done depends on the printer and its firmware.
+
+.. note::
+
+   **QIDI Q2 with a QIDI Box only** (seen on QIDI Q2 firmware 01.01.03.04, December 2026; other printers and firmware store this differently, so don't copy it to them): the mapping is saved as ``value_t0``, ``value_t1`` and so on. An automation can set it with the **G-code** action (``moonraker.send_gcode``) while the printer is idle, for example ``SAVE_VARIABLE VARIABLE=value_t0 VALUE='"slot2"'`` to feed tool 0 from slot 2.

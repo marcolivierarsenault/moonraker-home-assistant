@@ -104,7 +104,7 @@ Sensors that are added on integration startup.
     - State of the print job queue.
     - From Moonraker API (ready, loading, starting, paused). `Details <https://moonraker.readthedocs.io/en/latest/web_api/#retrieve-the-job-queue-status>`__
   * - Jobs in queue
-    - Number of print jobs in the job queue.
+    - Number of print jobs in the job queue. Attribute ``jobs`` lists the queued files, in the order they will print (not recorded in the history).
     - From Moonraker API (queued_jobs)
   * - Spool ID
     - Active Spoolman spool id used for tracking/reporting. Only available when Spoolman is configured. Can be empty when tracking is disabled.
