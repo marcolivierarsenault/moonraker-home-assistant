@@ -227,7 +227,8 @@ class PreviewCamera(Camera):
         api_key = config_entry.data.get(CONF_API_KEY)
         self._headers = {"X-Api-Key": api_key} if api_key else None
         self.coordinator = coordinator
-        self._attr_name = f"{coordinator.api_device_name} Thumbnail"
+        self._attr_has_entity_name = True
+        self._attr_translation_key = "thumbnail"
         self._attr_unique_id = f"{config_entry.entry_id}_thumbnail"
         self._session = session
         self._current_pic = None
