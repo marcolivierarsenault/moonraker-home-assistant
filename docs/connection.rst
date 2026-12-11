@@ -89,8 +89,10 @@ back.
 When Klipper disconnects from Moonraker, the printer's entities become
 unavailable right away instead of at the next poll. When Klipper shuts down
 (for example after an emergency stop) or is ready again, the integration
-fetches fresh data straight away, so the printer state shows ``shutdown`` or
-``ready`` within a second or two and Firmware Restart can be pressed at once.
+requests a refresh without waiting for the next poll, so the printer state
+shows ``shutdown`` or ``ready`` and Firmware Restart can be pressed. Home
+Assistant runs at most one such refresh per 10 seconds, so a quick restart can
+take up to 10 seconds to show ``ready``.
 
 The details of the printed file, such as the slicer's estimates and the
 thumbnail path, are fetched when a print starts or changes state and when

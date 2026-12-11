@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.moonraker import async_unload_entry
@@ -18,6 +19,8 @@ from custom_components.moonraker.const import (
 from .const import MOCK_CONFIG
 
 EXTRUDER = "sensor.mainsail_extruder_temperature"
+PRINTER_STATE = "sensor.mainsail_printer_state"
+FIRMWARE_RESTART = "button.mainsail_firmware_restart"
 
 
 @pytest.fixture(name="bypass_connect_client", autouse=True)
@@ -80,6 +83,8 @@ async def test_system_info_fetched_once(hass, get_default_api_response):
         return_value=get_default_api_response,
     ) as call_method:
         config_entry, coordinator = await _setup(hass)
+        # Sensors and service buttons share one request at setup.
+        assert _count(call_method, METHODS.MACHINE_SYSTEM_INFO) == 1
         await _polls(hass, coordinator, call_method, 3)
 
     assert _count(call_method, METHODS.MACHINE_SYSTEM_INFO) == 0
@@ -102,15 +107,22 @@ async def test_system_info_error_fetched_again(hass, get_default_api_response):
     assert await async_unload_entry(hass, config_entry)
 
 
-async def test_system_info_non_dict_reply(hass):
-    """A reply that is not a dict reads as no system information."""
+@pytest.mark.parametrize("reply", [None, {"system_info": None}])
+async def test_system_info_malformed_reply(hass, reply):
+    """A malformed reply reads as no system information and is asked again."""
     config_entry, coordinator = await _setup(hass)
     coordinator._system_info = None
 
     with patch.object(
-        coordinator, "async_fetch_data", new_callable=AsyncMock, return_value=None
+        coordinator, "async_fetch_data", new_callable=AsyncMock, return_value=reply
     ):
         assert await coordinator.async_get_system_info() == {}
+
+    valid = {"system_info": {"available_services": []}}
+    with patch.object(
+        coordinator, "async_fetch_data", new_callable=AsyncMock, return_value=valid
+    ):
+        assert await coordinator.async_get_system_info() == valid
 
     assert await async_unload_entry(hass, config_entry)
 
@@ -133,24 +145,29 @@ async def test_klippy_disconnected_marks_unavailable(hass):
 
 
 async def test_klippy_shutdown_refreshes(hass, get_default_api_response):
-    """A Klippy shutdown refreshes at once and keeps entities available."""
+    """A Klippy shutdown shows at once, with Firmware Restart available."""
+    # Firmware Restart is disabled by default.
+    er.async_get(hass).async_get_or_create(
+        "button",
+        DOMAIN,
+        "test_firmware_restart",
+        suggested_object_id="mainsail_firmware_restart",
+    )
     config_entry, coordinator = await _setup(hass)
+    assert hass.states.get(PRINTER_STATE).state == "ready"
+    shutdown = {
+        **get_default_api_response,
+        "state": "shutdown",
+        "state_message": "Emergency stop",
+    }
 
-    with (
-        patch(
-            "moonraker_api.MoonrakerClient.call_method",
-            return_value=get_default_api_response,
-        ),
-        patch.object(
-            coordinator, "async_request_refresh", wraps=coordinator.async_refresh
-        ) as refresh,
-    ):
+    # Through Home Assistant's own request-refresh path.
+    with patch("moonraker_api.MoonrakerClient.call_method", return_value=shutdown):
         await coordinator.moonraker.on_notification(NOTIFY_KLIPPY_SHUTDOWN, None)
         await hass.async_block_till_done()
 
-    refresh.assert_called_once()
-    assert coordinator.last_update_success
-    assert hass.states.get(EXTRUDER).state != STATE_UNAVAILABLE
+    assert hass.states.get(PRINTER_STATE).state == "shutdown"
+    assert hass.states.get(FIRMWARE_RESTART).state != STATE_UNAVAILABLE
     assert await async_unload_entry(hass, config_entry)
 
 

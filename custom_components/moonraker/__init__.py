@@ -1217,7 +1217,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             result = await self.async_fetch_data(METHODS.MACHINE_SYSTEM_INFO)
             if isinstance(result, dict) and isinstance(result.get("system_info"), dict):
                 self._system_info = result
-            return result if isinstance(result, dict) else {}
+                return result
+            return {}
 
     def clear_setup_cache(self) -> None:
         """Drop the printer objects and config settings once setup is done.
