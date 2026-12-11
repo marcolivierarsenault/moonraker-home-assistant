@@ -15,6 +15,7 @@ from custom_components.moonraker.const import DOMAIN, PRINTSTATES
 from custom_components.moonraker.sensor import (
     _get_progress_value,
     calculate_current_layer,
+    calculate_memory_used,
     calculate_pct_job,
     calculate_print_progress,
     calculate_projected_total,
@@ -1943,6 +1944,36 @@ async def test_optional_sensors_follow_up_query_error(hass, get_default_api_resp
     assert hass.states.get("sensor.mainsail_heater_fan_rpm") is None
     assert hass.states.get("sensor.mainsail_fan_rpm") is None
     assert hass.states.get("sensor.mainsail_bed_temperature") is not None
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"status": {}},
+        {"system_info": {"cpu_info": {"total_memory": 100}}, "status": {}},
+        {
+            "system_info": {"cpu_info": {"total_memory": 100}},
+            "status": {"system_stats": {"memavail": None}},
+        },
+        {
+            "system_info": {"cpu_info": {}},
+            "status": {"system_stats": {"memavail": 25}},
+        },
+    ],
+)
+def test_calculate_memory_used_missing_data(data):
+    """Missing memory figures give no value instead of an error."""
+    assert calculate_memory_used(data) is None
+
+
+def test_calculate_memory_used():
+    """Memory used is a percentage of the total."""
+    data = {
+        "system_info": {"cpu_info": {"total_memory": 100}},
+        "status": {"system_stats": {"memavail": 25}},
+    }
+    assert calculate_memory_used(data) == 75
 
 
 async def _setup_with_print_exception(hass, get_default_api_response, exception):

@@ -362,11 +362,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 async def _machine_system_info_updater(coordinator):
-    return {
-        "system_info": (
-            await coordinator.async_fetch_data(METHODS.MACHINE_SYSTEM_INFO)
-        ).get("system_info", {})
-    }
+    system_info = await coordinator.async_get_system_info()
+    return {"system_info": system_info.get("system_info", {})}
 
 
 async def async_setup_basic_sensor(coordinator, entry, async_add_entities):
@@ -1600,13 +1597,14 @@ def convert_time(time_s):
 
 def calculate_memory_used(data):
     """Calculate memory used."""
-
-    if "system_info" not in data or data["status"]["system_stats"]["memavail"] is None:
+    cpu_info = (data.get("system_info") or {}).get("cpu_info") or {}
+    system_stats = (data.get("status") or {}).get("system_stats") or {}
+    total_memory = cpu_info.get("total_memory")
+    memavail = system_stats.get("memavail")
+    if not total_memory or memavail is None:
         return None
 
-    total_memory = data["system_info"]["cpu_info"]["total_memory"]
-    memory_used = total_memory - data["status"]["system_stats"]["memavail"]
-    return memory_used / total_memory * 100
+    return (total_memory - memavail) / total_memory * 100
 
 
 class QueueSensor(MoonrakerSensor):

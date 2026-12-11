@@ -99,6 +99,20 @@ def test_normalize_gcode_path_with_absolute_path():
     assert root == "gcodes"
 
 
+@pytest.mark.parametrize(
+    "filename",
+    ["../secret.gcode", "gcodes/../x.gcode", "a/./b.gcode", "a//b.gcode", "dir/"],
+)
+def test_normalize_gcode_path_rejects_unsafe_segments(filename):
+    """Reject paths with '.', '..' or empty segments."""
+    assert _normalize_gcode_path(filename)[0] == ""
+
+
+def test_normalize_gcode_path_double_slash_after_root():
+    """A slash doubled after the gcodes root is not an empty segment."""
+    assert _normalize_gcode_path("gcodes//x.gcode") == ("x.gcode", "gcodes")
+
+
 def test_strip_gcode_root_prefix():
     """Strip root prefix from thumbnail paths."""
     assert _strip_gcode_root("gcodes/.thumbs/file.png", "gcodes") == ".thumbs/file.png"

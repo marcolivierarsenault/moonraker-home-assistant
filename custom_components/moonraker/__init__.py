@@ -44,7 +44,9 @@ from .const import (
     METHODS,
     MIN_POLLING_RATE,
     NOTIFY_FILELIST_CHANGED,
+    NOTIFY_KLIPPY_DISCONNECTED,
     NOTIFY_KLIPPY_READY,
+    NOTIFY_KLIPPY_SHUTDOWN,
     NOTIFY_STATUS_UPDATE,
     OBJ,
     PLATFORMS,
@@ -202,6 +204,10 @@ def _normalize_gcode_path(filename: str | None) -> tuple[str, str | None]:
         if idx != -1:
             root = _GCODE_ROOT
             normalized = normalized[idx + len(marker) :]
+
+    normalized = normalized.lstrip("/")
+    if any(part in ("", ".", "..") for part in normalized.split("/")):
+        return "", root
 
     return normalized, root
 
@@ -863,6 +869,10 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         self._printer_objects_list: dict[str, Any] | None = None
         self._config_settings: dict[str, Any] | None = None
         self._setup_cache_lock = asyncio.Lock()
+        # Moonraker system information, fetched once per entry
+        self._system_info: dict[str, Any] | None = None
+        # Counts Klippy disconnect notifications
+        self._klippy_down_count = 0
         # Push updates: set once the status subscription is wanted (after
         # setup), so it is restored when Klippy restarts or we reconnect.
         self._push_wanted = False
@@ -930,11 +940,15 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_fetch_all_data(self):
         """Run every data updater and return the combined data."""
         data = {}
+        klippy_down_count = self._klippy_down_count
         updaters = list(self.updaters)
         query = _copy_query(self.query_obj[OBJ])
 
         for updater in updaters:
             data.update(await updater(self))
+        if self._klippy_down_count != klippy_down_count:
+            # Klippy disconnected while this update ran; its data is outdated.
+            raise UpdateFailed(str(self.last_exception))
 
         if "status" in data:
             self._fetched_query = query
@@ -1195,6 +1209,17 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
                 self._config_settings = result
             return result
 
+    async def async_get_system_info(self) -> dict[str, Any]:
+        """Return the machine.system_info result, fetched once per entry."""
+        async with self._setup_cache_lock:
+            if self._system_info is not None:
+                return self._system_info
+            result = await self.async_fetch_data(METHODS.MACHINE_SYSTEM_INFO)
+            if isinstance(result, dict) and isinstance(result.get("system_info"), dict):
+                self._system_info = result
+                return result
+            return {}
+
     def clear_setup_cache(self) -> None:
         """Drop the printer objects and config settings once setup is done.
 
@@ -1320,6 +1345,22 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             # Moonraker drops subscriptions when Klippy restarts.
             self._subscribed = False
             self._async_resubscribe()
+            await self.async_request_refresh()
+            return
+        if method == NOTIFY_KLIPPY_SHUTDOWN:
+            # Klippy still answers, so entities show the shutdown state and
+            # Firmware Restart stays usable.
+            await self.async_request_refresh()
+            return
+        if method == NOTIFY_KLIPPY_DISCONNECTED:
+            # Entities are unavailable until the next successful update. Not
+            # logged as an error: Klipper restarts are routine.
+            _LOGGER.debug("Klippy disconnected, marking entities unavailable")
+            self._klippy_down_count += 1
+            self.last_exception = UpdateFailed("Klippy disconnected")
+            if self.last_update_success:
+                self.last_update_success = False
+                self.async_update_listeners()
             return
         if method == NOTIFY_FILELIST_CHANGED:
             self.clear_file_details()

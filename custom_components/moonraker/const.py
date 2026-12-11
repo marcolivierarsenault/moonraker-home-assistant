@@ -41,7 +41,9 @@ PUSH_UPDATE_INTERVAL = 1
 
 # Moonraker websocket notifications
 NOTIFY_FILELIST_CHANGED = "notify_filelist_changed"
+NOTIFY_KLIPPY_DISCONNECTED = "notify_klippy_disconnected"
 NOTIFY_KLIPPY_READY = "notify_klippy_ready"
+NOTIFY_KLIPPY_SHUTDOWN = "notify_klippy_shutdown"
 NOTIFY_STATUS_UPDATE = "notify_status_update"
 
 CONF_OPTION_QUIET_UNREACHABLE = "quiet_unreachable_devices"
