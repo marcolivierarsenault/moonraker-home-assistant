@@ -52,5 +52,292 @@
         "title": "Configuratie"
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "box_drying": {
+        "name": "Box {box} droogt"
+      },
+      "filament_width_active": {
+        "name": "Filamentbreedtesensor actief"
+      },
+      "named_filament_width_active": {
+        "name": "{name} actief"
+      },
+      "update_available": {
+        "name": "Update beschikbaar"
+      }
+    },
+    "button": {
+      "cancel_print": {
+        "name": "Print annuleren"
+      },
+      "emergency_stop": {
+        "name": "Noodstop"
+      },
+      "firmware_restart": {
+        "name": "Firmware herstarten"
+      },
+      "hidden_macro": {
+        "name": "Macro {name} (verborgen)"
+      },
+      "home_all_axes": {
+        "name": "Alle assen homen"
+      },
+      "home_x_axis": {
+        "name": "X-as homen"
+      },
+      "home_y_axis": {
+        "name": "Y-as homen"
+      },
+      "home_z_axis": {
+        "name": "Z-as homen"
+      },
+      "host_restart": {
+        "name": "Host herstarten"
+      },
+      "host_shutdown": {
+        "name": "Host afsluiten"
+      },
+      "machine_update_refresh": {
+        "name": "Machine-updates vernieuwen"
+      },
+      "macro": {
+        "name": "Macro {name}"
+      },
+      "pause_print": {
+        "name": "Print pauzeren"
+      },
+      "reset_totals": {
+        "name": "Totalen resetten"
+      },
+      "restart_service": {
+        "name": "{service} herstarten"
+      },
+      "resume_print": {
+        "name": "Print hervatten"
+      },
+      "server_restart": {
+        "name": "Server herstarten"
+      },
+      "start_print_from_queue": {
+        "name": "Print uit wachtrij starten"
+      },
+      "start_service": {
+        "name": "{service} starten"
+      },
+      "stop_service": {
+        "name": "{service} stoppen"
+      }
+    },
+    "camera": {
+      "thumbnail": {
+        "name": "Miniatuur"
+      }
+    },
+    "number": {
+      "bed_target": {
+        "name": "Bed doeltemperatuur"
+      },
+      "fan_speed": {
+        "name": "Ventilatorsnelheid"
+      },
+      "heater_generic_target": {
+        "name": "Generieke verwarming doeltemperatuur"
+      },
+      "named_fan_speed": {
+        "name": "{name} snelheid"
+      },
+      "named_target": {
+        "name": "{name} doeltemperatuur"
+      },
+      "speed_factor": {
+        "name": "Snelheidsfactor"
+      }
+    },
+    "sensor": {
+      "bed_power": {
+        "name": "Bedvermogen"
+      },
+      "bed_temperature": {
+        "name": "Bedtemperatuur"
+      },
+      "box_filament_change": {
+        "name": "Box filamentwissel"
+      },
+      "box_slot_filament": {
+        "name": "Box slot {slot} filament"
+      },
+      "box_warnings": {
+        "name": "Box-waarschuwingen"
+      },
+      "current_layer": {
+        "name": "Huidige laag"
+      },
+      "display_message": {
+        "name": "Huidig displaybericht"
+      },
+      "extruder_filament_info": {
+        "name": "E{index} filamentinfo"
+      },
+      "fan_rpm": {
+        "name": "Ventilatortoerental"
+      },
+      "fan_speed": {
+        "name": "Ventilatorsnelheid"
+      },
+      "filament_used": {
+        "name": "Filament gebruikt"
+      },
+      "filament_width_diameter": {
+        "name": "Filamentbreedtesensor diameter"
+      },
+      "filament_width_raw": {
+        "name": "Filamentbreedtesensor ruwe waarde"
+      },
+      "filename": {
+        "name": "Bestandsnaam"
+      },
+      "heater_power": {
+        "name": "{name} vermogen"
+      },
+      "heater_temperature": {
+        "name": "{name} temperatuur"
+      },
+      "idle_timeout_state": {
+        "name": "Status inactiviteitstime-out"
+      },
+      "longest_print": {
+        "name": "Langste print"
+      },
+      "machine_update_system": {
+        "name": "Machine-update systeem"
+      },
+      "mcu_awake": {
+        "name": "{name} actief"
+      },
+      "mcu_load": {
+        "name": "{name} belasting"
+      },
+      "memused": {
+        "name": "Geheugengebruik"
+      },
+      "message": {
+        "name": "Printerbericht"
+      },
+      "named_fan_rpm": {
+        "name": "{name} toerental"
+      },
+      "named_fan_speed": {
+        "name": "{name} snelheid"
+      },
+      "named_filament_width_diameter": {
+        "name": "{name} diameter"
+      },
+      "named_filament_width_raw": {
+        "name": "{name} ruwe waarde"
+      },
+      "named_gas": {
+        "name": "{name} gas"
+      },
+      "named_humidity": {
+        "name": "{name} luchtvochtigheid"
+      },
+      "named_pressure": {
+        "name": "{name} luchtdruk"
+      },
+      "named_temperature": {
+        "name": "{name} temperatuur"
+      },
+      "object_height": {
+        "name": "Objecthoogte"
+      },
+      "print_duration": {
+        "name": "Printduur"
+      },
+      "print_eta": {
+        "name": "Verwachte eindtijd print"
+      },
+      "print_exception": {
+        "name": "Huidige printfout"
+      },
+      "print_message": {
+        "name": "Huidig printbericht"
+      },
+      "print_projected_total_duration": {
+        "name": "Verwachte totale printduur"
+      },
+      "print_speed": {
+        "name": "Printsnelheid"
+      },
+      "print_state": {
+        "name": "Huidige printstatus",
+        "state": {
+          "standby": "Stand-by",
+          "printing": "Printen",
+          "paused": "Gepauzeerd",
+          "complete": "Voltooid",
+          "cancelled": "Geannuleerd",
+          "error": "Fout"
+        }
+      },
+      "print_time_left": {
+        "name": "Resterende printtijd"
+      },
+      "progress": {
+        "name": "Voortgang"
+      },
+      "queue_count": {
+        "name": "Taken in wachtrij"
+      },
+      "queue_state": {
+        "name": "Wachtrijstatus"
+      },
+      "slicer_print_duration_estimate": {
+        "name": "Geschatte printduur (slicer)"
+      },
+      "slicer_print_time_left_estimate": {
+        "name": "Geschatte resterende printtijd (slicer)"
+      },
+      "spool_id": {
+        "name": "Spoel-ID"
+      },
+      "state": {
+        "name": "Printerstatus",
+        "state": {
+          "ready": "Gereed",
+          "startup": "Opstarten",
+          "shutdown": "Uitgeschakeld",
+          "error": "Fout"
+        }
+      },
+      "sysload": {
+        "name": "Systeembelasting"
+      },
+      "toolhead_position_x": {
+        "name": "Printkoppositie X"
+      },
+      "toolhead_position_y": {
+        "name": "Printkoppositie Y"
+      },
+      "toolhead_position_z": {
+        "name": "Printkoppositie Z"
+      },
+      "total_filament_used": {
+        "name": "Totaal filament gebruikt"
+      },
+      "total_jobs": {
+        "name": "Totaal aantal taken"
+      },
+      "total_layer": {
+        "name": "Totaal aantal lagen"
+      },
+      "total_print_time": {
+        "name": "Totale printtijd"
+      },
+      "version": {
+        "name": "Versie {name}"
+      }
+    }
   }
 }
