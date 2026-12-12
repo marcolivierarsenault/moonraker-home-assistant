@@ -776,6 +776,10 @@ async def async_setup_history_sensors(coordinator, entry, async_add_entities):
     """Set history sensors."""
     history = await coordinator.async_fetch_data(METHODS.SERVER_HISTORY_TOTALS)
     if history.get("error"):
+        _LOGGER.debug(
+            "Moonraker reported an error, skipping history sensors: %s",
+            history["error"],
+        )
         return
 
     coordinator.add_data_updater(_history_updater)
@@ -886,6 +890,9 @@ async def async_setup_spoolman_sensors(coordinator, entry, async_add_entities):
     """Spoolman sensors."""
     spoolman = await coordinator.async_fetch_data(METHODS.SERVER_SPOOLMAN_ID)
     if spoolman.get("error") or "spool_id" not in spoolman:
+        _LOGGER.debug(
+            "No spool ID from Moonraker, skipping Spoolman sensors: %s", spoolman
+        )
         return
 
     coordinator.add_data_updater(_spoolman_updater)
@@ -1148,6 +1155,10 @@ async def async_setup_machine_update_sensors(coordinator, entry, async_add_entit
     """Test update available."""
     machine_status = await coordinator.async_fetch_data(METHODS.MACHINE_UPDATE_STATUS)
     if machine_status.get("error"):
+        _LOGGER.debug(
+            "Moonraker reported an error, skipping machine update sensors: %s",
+            machine_status["error"],
+        )
         return
     coordinator.add_data_updater(_machine_update_updater)
     sensors = []
