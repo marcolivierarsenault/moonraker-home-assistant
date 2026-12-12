@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity_platform import async_get_platforms
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.moonraker.const import DOMAIN
@@ -15,6 +16,12 @@ from .const import MOCK_CONFIG
 
 TRANSLATIONS = Path(__file__).parents[1] / "custom_components/moonraker/translations"
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
+# Every translation with entity strings, so a new one is checked automatically
+ENTITY_LANGUAGES = sorted(
+    path.stem
+    for path in TRANSLATIONS.glob("*.json")
+    if path.stem != "en" and "entity" in json.loads(path.read_text())
+)
 
 
 @pytest.fixture(name="bypass_connect_client", autouse=True)
@@ -36,7 +43,12 @@ def _entity_strings(language):
     return strings
 
 
-@pytest.mark.parametrize("language", ["nl"])
+def test_entity_languages_found():
+    """Test the translations with entity strings are found."""
+    assert {"es", "fr", "nl"} <= set(ENTITY_LANGUAGES)
+
+
+@pytest.mark.parametrize("language", ENTITY_LANGUAGES)
 def test_entity_translations_match_english(language):
     """Test a translation has every English entity string and its placeholders."""
     english = _entity_strings("en")
@@ -47,6 +59,26 @@ def test_entity_translations_match_english(language):
         assert set(PLACEHOLDER.findall(translated[key])) == set(
             PLACEHOLDER.findall(name)
         ), key
+
+
+async def test_entity_placeholders_match_strings(hass):
+    """Test entities only pass the placeholders their name uses."""
+    english = _entity_strings("en")
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    checked = 0
+    for platform in async_get_platforms(hass, DOMAIN):
+        for entity in platform.entities.values():
+            if entity.translation_key is None:
+                continue
+            name = english[(platform.domain, entity.translation_key)]
+            placeholders = entity.translation_placeholders or {}
+            assert set(placeholders) == set(PLACEHOLDER.findall(name)), entity.entity_id
+            checked += 1
+    assert checked
 
 
 async def test_entity_names_translated(hass):
