@@ -633,11 +633,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         _LOGGER.warning(
             "Connection to moonraker lost during platform setup, retrying setup"
         )
-        if not await async_unload_entry(hass, entry):
-            # The retry creates a new client and coordinator, so drop these.
-            await api.stop()
-            hass.data[DOMAIN].pop(entry.entry_id, None)
-        raise ConfigEntryNotReady(f"Connection to {url}:{port} lost during setup")
+        if await async_unload_entry(hass, entry):
+            raise ConfigEntryNotReady(f"Connection to {url}:{port} lost during setup")
+        # A platform kept its entities, which still need this client, and a
+        # retry could not set that platform up again. Stay loaded instead.
+        _LOGGER.error(
+            "Could not unload %s to retry its setup; reload the integration "
+            "to restore missing entities",
+            entry.title,
+        )
     # The platforms have added every object they need, so subscribe to them.
     coordinator.async_start_push()
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))

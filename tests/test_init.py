@@ -2438,10 +2438,10 @@ async def test_setup_retries_when_connection_drops_during_printer_info(hass):
     mock_stop.assert_awaited()
 
 
-async def test_setup_retry_cleans_up_when_platform_unload_fails(
-    hass, get_default_api_response
+async def test_setup_stays_loaded_when_platform_unload_fails(
+    hass, get_default_api_response, caplog
 ):
-    """The client and coordinator are dropped even if a platform won't unload."""
+    """If a platform won't unload, the entry keeps its client instead of retrying."""
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
     config_entry.add_to_hass(hass)
 
@@ -2462,9 +2462,10 @@ async def test_setup_retry_cleans_up_when_platform_unload_fails(
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
 
-    assert config_entry.state is ConfigEntryState.SETUP_RETRY
-    assert config_entry.entry_id not in hass.data[DOMAIN]
-    mock_stop.assert_awaited()
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.entry_id in hass.data[DOMAIN]
+    mock_stop.assert_not_awaited()
+    assert "reload the integration to restore missing entities" in caplog.text
 
 
 async def test_cancelled_setup_is_not_retried(hass):
