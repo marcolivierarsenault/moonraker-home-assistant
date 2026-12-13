@@ -1156,6 +1156,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
                 _entry_port(self.config_entry),
             ):
                 raise self._unreachable_error() from exception
+            # Moonraker still answers, so the connection was lost, not the host.
+            self.lost_requests += 1
             raise UpdateFailed(
                 f"could not reconnect to moonraker: {exception!r}"
             ) from exception

@@ -1927,6 +1927,8 @@ async def test_reconnect_failure_raises_update_failed(hass, send):
         else:
             await coordinator.async_fetch_data(METHODS.PRINTER_INFO)
 
+    # Moonraker still answers, so a setup running now would be retried.
+    assert coordinator.lost_requests == 1
     assert await async_unload_entry(hass, config_entry)
 
 
@@ -2286,6 +2288,7 @@ async def test_reconnect_failure_when_host_went_offline(hass, quiet):
         await coordinator.async_fetch_data(METHODS.PRINTER_INFO)
 
     assert (type(err.value) is UpdateFailed) is (not quiet)
+    assert coordinator.lost_requests == 0
     assert await async_unload_entry(hass, config_entry)
 
 

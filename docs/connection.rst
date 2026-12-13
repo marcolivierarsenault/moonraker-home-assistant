@@ -134,7 +134,7 @@ Connection Lost During Setup
 -------------------------------------
 
 If the connection to Moonraker drops while Home Assistant is still setting up the printer's entities (for example on a slow, busy host at startup), the integration logs ``Connection to moonraker lost during platform setup, retrying setup`` and Home Assistant sets the printer up again in the background.
-This covers requests that were waiting for a reply and requests that could not be sent because the connection was closing.
+This covers requests that were waiting for a reply, requests that could not be sent because the connection was closing, and a reconnect that fails while Moonraker still answers.
 
 Change IP/Hostname of your printer
 -------------------------------------
