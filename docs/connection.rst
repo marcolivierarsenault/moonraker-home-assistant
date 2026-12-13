@@ -130,6 +130,12 @@ If Home Assistant starts while Klipper is not ready, Moonraker cannot list the p
 The integration still loads, but entities for those objects (heaters, fans, sensors, output pins, lights, filament sensors) are not created.
 Reload the integration once Klipper is ready to add them.
 
+Connection Lost During Setup
+-------------------------------------
+
+If the connection to Moonraker drops while Home Assistant is still setting up the printer's entities (for example on a slow, busy host at startup), the integration logs ``Connection to moonraker lost during platform setup, retrying setup`` and Home Assistant sets the printer up again in the background.
+This covers requests that were waiting for a reply and requests that could not be sent because the connection was closing.
+
 Change IP/Hostname of your printer
 -------------------------------------
 

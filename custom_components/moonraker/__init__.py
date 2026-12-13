@@ -10,6 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 import voluptuous as vol
+from aiohttp import ClientConnectionError
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import (
@@ -290,6 +291,10 @@ def _moonraker_error_message(result: Any) -> str | None:
     if not isinstance(error, dict):
         return None
     return str(error.get("message") or "unknown error")
+
+
+# Errors of a request whose websocket closed while it was sent
+_CONNECTION_LOST_ERRORS = (ClientConnectionError, ConnectionError)
 
 
 class _CommandTimedOut(UpdateFailed):
@@ -1120,6 +1125,11 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
                 raise
             raise self._lost_request_error() from exception
         except Exception as exception:
+            error = (
+                self._lost_request_error()
+                if isinstance(exception, _CONNECTION_LOST_ERRORS)
+                else UpdateFailed()
+            )
             # The websocket may still look connected right after the printer
             # went offline, so recheck reachability before reporting.
             if _quiet_unreachable_logs(
@@ -1129,7 +1139,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
                 _entry_port(self.config_entry),
             ):
                 raise self._unreachable_error() from exception
-            raise UpdateFailed() from exception
+            raise error from exception
 
     async def _async_restart_client(self) -> None:
         """Reconnect the websocket, reporting a failure as a failed update."""
@@ -1151,9 +1161,10 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             ) from exception
 
     def _lost_request_error(self) -> UpdateFailed:
-        """Count a request cancelled by a websocket drop and build its failure.
+        """Count a request lost to a websocket drop and build its failure.
 
-        moonraker-api cancels pending requests when its run loop ends.
+        moonraker-api cancels pending requests when its run loop ends, and a
+        request sent while the websocket closes fails with a connection error.
         """
         self.lost_requests += 1
         return UpdateFailed("connection to moonraker lost while waiting for a reply")
@@ -1201,6 +1212,8 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
                 "timed out waiting for the printer, which may still be running "
                 "the command"
             ) from exception
+        except _CONNECTION_LOST_ERRORS as exception:
+            raise self._lost_request_error() from exception
         except Exception as exception:
             raise UpdateFailed() from exception
         if message := _moonraker_error_message(result):
