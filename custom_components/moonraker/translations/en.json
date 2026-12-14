@@ -52,5 +52,292 @@
         "title": "Configuration"
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "box_drying": {
+        "name": "Box {box} Drying"
+      },
+      "filament_width_active": {
+        "name": "Filament Width Sensor Active"
+      },
+      "named_filament_width_active": {
+        "name": "{name} Active"
+      },
+      "update_available": {
+        "name": "Update Available"
+      }
+    },
+    "button": {
+      "cancel_print": {
+        "name": "Cancel Print"
+      },
+      "emergency_stop": {
+        "name": "Emergency Stop"
+      },
+      "firmware_restart": {
+        "name": "Firmware Restart"
+      },
+      "hidden_macro": {
+        "name": "Macro {name} (Hidden)"
+      },
+      "home_all_axes": {
+        "name": "Home All Axes"
+      },
+      "home_x_axis": {
+        "name": "Home X Axis"
+      },
+      "home_y_axis": {
+        "name": "Home Y Axis"
+      },
+      "home_z_axis": {
+        "name": "Home Z Axis"
+      },
+      "host_restart": {
+        "name": "Host Restart"
+      },
+      "host_shutdown": {
+        "name": "Host Shutdown"
+      },
+      "machine_update_refresh": {
+        "name": "Machine Update Refresh"
+      },
+      "macro": {
+        "name": "Macro {name}"
+      },
+      "pause_print": {
+        "name": "Pause Print"
+      },
+      "reset_totals": {
+        "name": "Reset Totals"
+      },
+      "restart_service": {
+        "name": "Restart {service}"
+      },
+      "resume_print": {
+        "name": "Resume Print"
+      },
+      "server_restart": {
+        "name": "Server Restart"
+      },
+      "start_print_from_queue": {
+        "name": "Start Print from Queue"
+      },
+      "start_service": {
+        "name": "Start {service}"
+      },
+      "stop_service": {
+        "name": "Stop {service}"
+      }
+    },
+    "camera": {
+      "thumbnail": {
+        "name": "Thumbnail"
+      }
+    },
+    "number": {
+      "bed_target": {
+        "name": "Bed Target"
+      },
+      "fan_speed": {
+        "name": "Fan Speed"
+      },
+      "heater_generic_target": {
+        "name": "Heater Generic Target"
+      },
+      "named_fan_speed": {
+        "name": "{name} Speed"
+      },
+      "named_target": {
+        "name": "{name} Target"
+      },
+      "speed_factor": {
+        "name": "Speed Factor"
+      }
+    },
+    "sensor": {
+      "bed_power": {
+        "name": "Bed Power"
+      },
+      "bed_temperature": {
+        "name": "Bed Temperature"
+      },
+      "box_filament_change": {
+        "name": "Box Filament Change"
+      },
+      "box_slot_filament": {
+        "name": "Box Slot {slot} Filament"
+      },
+      "box_warnings": {
+        "name": "Box Warnings"
+      },
+      "current_layer": {
+        "name": "Current Layer"
+      },
+      "display_message": {
+        "name": "Current Display Message"
+      },
+      "extruder_filament_info": {
+        "name": "E{index} Filament Info"
+      },
+      "fan_rpm": {
+        "name": "Fan RPM"
+      },
+      "fan_speed": {
+        "name": "Fan Speed"
+      },
+      "filament_used": {
+        "name": "Filament Used"
+      },
+      "filament_width_diameter": {
+        "name": "Filament Width Sensor Diameter"
+      },
+      "filament_width_raw": {
+        "name": "Filament Width Sensor Raw"
+      },
+      "filename": {
+        "name": "Filename"
+      },
+      "heater_power": {
+        "name": "{name} Power"
+      },
+      "heater_temperature": {
+        "name": "{name} Temperature"
+      },
+      "idle_timeout_state": {
+        "name": "Idle Timeout State"
+      },
+      "longest_print": {
+        "name": "Longest Print"
+      },
+      "machine_update_system": {
+        "name": "Machine Update System"
+      },
+      "mcu_awake": {
+        "name": "{name} Awake"
+      },
+      "mcu_load": {
+        "name": "{name} Load"
+      },
+      "memused": {
+        "name": "Memory Used"
+      },
+      "message": {
+        "name": "Printer Message"
+      },
+      "named_fan_rpm": {
+        "name": "{name} RPM"
+      },
+      "named_fan_speed": {
+        "name": "{name} Speed"
+      },
+      "named_filament_width_diameter": {
+        "name": "{name} Diameter"
+      },
+      "named_filament_width_raw": {
+        "name": "{name} Raw"
+      },
+      "named_gas": {
+        "name": "{name} Gas"
+      },
+      "named_humidity": {
+        "name": "{name} Humidity"
+      },
+      "named_pressure": {
+        "name": "{name} Pressure"
+      },
+      "named_temperature": {
+        "name": "{name} Temp"
+      },
+      "object_height": {
+        "name": "Object Height"
+      },
+      "print_duration": {
+        "name": "Print Duration"
+      },
+      "print_eta": {
+        "name": "Print ETA"
+      },
+      "print_exception": {
+        "name": "Current Print Exception"
+      },
+      "print_message": {
+        "name": "Current Print Message"
+      },
+      "print_projected_total_duration": {
+        "name": "Print Projected Total Duration"
+      },
+      "print_speed": {
+        "name": "Print Speed"
+      },
+      "print_state": {
+        "name": "Current Print State",
+        "state": {
+          "standby": "Standby",
+          "printing": "Printing",
+          "paused": "Paused",
+          "complete": "Complete",
+          "cancelled": "Cancelled",
+          "error": "Error"
+        }
+      },
+      "print_time_left": {
+        "name": "Print Time Left"
+      },
+      "progress": {
+        "name": "Progress"
+      },
+      "queue_count": {
+        "name": "Jobs in queue"
+      },
+      "queue_state": {
+        "name": "Queue State"
+      },
+      "slicer_print_duration_estimate": {
+        "name": "Slicer Print Duration Estimate"
+      },
+      "slicer_print_time_left_estimate": {
+        "name": "Slicer Print Time Left Estimate"
+      },
+      "spool_id": {
+        "name": "Spool ID"
+      },
+      "state": {
+        "name": "Printer State",
+        "state": {
+          "ready": "Ready",
+          "startup": "Startup",
+          "shutdown": "Shutdown",
+          "error": "Error"
+        }
+      },
+      "sysload": {
+        "name": "System Load"
+      },
+      "toolhead_position_x": {
+        "name": "Toolhead position X"
+      },
+      "toolhead_position_y": {
+        "name": "Toolhead position Y"
+      },
+      "toolhead_position_z": {
+        "name": "Toolhead position Z"
+      },
+      "total_filament_used": {
+        "name": "Totals Filament Used"
+      },
+      "total_jobs": {
+        "name": "Totals jobs"
+      },
+      "total_layer": {
+        "name": "Total Layer"
+      },
+      "total_print_time": {
+        "name": "Totals Print Time"
+      },
+      "version": {
+        "name": "Version {name}"
+      }
+    }
   }
 }
