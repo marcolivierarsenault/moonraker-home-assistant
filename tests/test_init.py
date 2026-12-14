@@ -6,7 +6,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
-from aiohttp import ClientConnectionResetError
+from aiohttp import ClientConnectionResetError, ServerTimeoutError
 import pytest
 from custom_components.moonraker.const import PRINTSTATES
 
@@ -2432,8 +2432,9 @@ async def test_connection_error_is_a_lost_request(hass, send, error):
 
 
 @pytest.mark.parametrize("send", [False, True])
-async def test_other_errors_are_not_lost_requests(hass, send):
-    """A request failing for another reason is not counted as lost."""
+@pytest.mark.parametrize("error", [ValueError, ServerTimeoutError, TimeoutError])
+async def test_other_errors_are_not_lost_requests(hass, send, error):
+    """A request failing for another reason, or timing out, is not counted as lost."""
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
     config_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(config_entry.entry_id)
@@ -2442,7 +2443,7 @@ async def test_other_errors_are_not_lost_requests(hass, send):
 
     call = coordinator.async_send_data if send else coordinator.async_fetch_data
     with (
-        patch("moonraker_api.MoonrakerClient.call_method", side_effect=ValueError),
+        patch("moonraker_api.MoonrakerClient.call_method", side_effect=error),
         pytest.raises(UpdateFailed),
     ):
         await call(METHODS.PRINTER_INFO)

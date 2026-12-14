@@ -297,6 +297,13 @@ def _moonraker_error_message(result: Any) -> str | None:
 _CONNECTION_LOST_ERRORS = (ClientConnectionError, ConnectionError)
 
 
+def _is_connection_lost(err: BaseException) -> bool:
+    """Return True for a connection error that is not a slow answer."""
+    return isinstance(err, _CONNECTION_LOST_ERRORS) and not isinstance(
+        err, TimeoutError
+    )
+
+
 class _CommandTimedOut(UpdateFailed):
     """Moonraker didn't answer in time, which doesn't mean the command failed."""
 
@@ -1127,7 +1134,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         except Exception as exception:
             error = (
                 self._lost_request_error()
-                if isinstance(exception, _CONNECTION_LOST_ERRORS)
+                if _is_connection_lost(exception)
                 else UpdateFailed()
             )
             # The websocket may still look connected right after the printer
