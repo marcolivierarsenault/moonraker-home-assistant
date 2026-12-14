@@ -6,6 +6,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
+from aiohttp import ClientConnectionResetError, ServerTimeoutError
 import pytest
 from custom_components.moonraker.const import PRINTSTATES
 
@@ -1926,6 +1927,8 @@ async def test_reconnect_failure_raises_update_failed(hass, send):
         else:
             await coordinator.async_fetch_data(METHODS.PRINTER_INFO)
 
+    # Moonraker still answers, so a setup running now would be retried.
+    assert coordinator.lost_requests == 1
     assert await async_unload_entry(hass, config_entry)
 
 
@@ -2285,6 +2288,7 @@ async def test_reconnect_failure_when_host_went_offline(hass, quiet):
         await coordinator.async_fetch_data(METHODS.PRINTER_INFO)
 
     assert (type(err.value) is UpdateFailed) is (not quiet)
+    assert coordinator.lost_requests == 0
     assert await async_unload_entry(hass, config_entry)
 
 
@@ -2340,8 +2344,15 @@ async def test_full_update_waits_for_new_data_merge(hass):
     assert await async_unload_entry(hass, config_entry)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncio.CancelledError,
+        ClientConnectionResetError("Cannot write to closing transport"),
+    ],
+)
 async def test_setup_retries_when_connection_drops_during_platform_setup(
-    hass, get_default_api_response, caplog
+    hass, get_default_api_response, caplog, error
 ):
     """A request lost to a websocket drop during platform setup retries the entry."""
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
@@ -2349,7 +2360,7 @@ async def test_setup_retries_when_connection_drops_during_platform_setup(
 
     async def _drop_history(method, **_kwargs):
         if method == METHODS.SERVER_HISTORY_TOTALS.value:
-            raise asyncio.CancelledError
+            raise error
         return get_default_api_response
 
     with patch("moonraker_api.MoonrakerClient.call_method", side_effect=_drop_history):
@@ -2389,6 +2400,54 @@ async def test_fetch_data_turns_lost_request_into_update_failed(hass):
     ):
         await coordinator.async_send_data(METHODS.PRINTER_EMERGENCY_STOP)
     assert coordinator.lost_requests == 2
+
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+@pytest.mark.parametrize("send", [False, True])
+@pytest.mark.parametrize(
+    "error",
+    [
+        ClientConnectionResetError("Cannot write to closing transport"),
+        ConnectionResetError,
+    ],
+)
+async def test_connection_error_is_a_lost_request(hass, send, error):
+    """A request sent while the websocket closes fails and is counted."""
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+
+    call = coordinator.async_send_data if send else coordinator.async_fetch_data
+    with (
+        patch("moonraker_api.MoonrakerClient.call_method", side_effect=error),
+        pytest.raises(UpdateFailed, match="connection to moonraker lost"),
+    ):
+        await call(METHODS.PRINTER_INFO)
+    assert coordinator.lost_requests == 1
+
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+@pytest.mark.parametrize("send", [False, True])
+@pytest.mark.parametrize("error", [ValueError, ServerTimeoutError, TimeoutError])
+async def test_other_errors_are_not_lost_requests(hass, send, error):
+    """A request failing for another reason, or timing out, is not counted as lost."""
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+
+    call = coordinator.async_send_data if send else coordinator.async_fetch_data
+    with (
+        patch("moonraker_api.MoonrakerClient.call_method", side_effect=error),
+        pytest.raises(UpdateFailed),
+    ):
+        await call(METHODS.PRINTER_INFO)
+    assert coordinator.lost_requests == 0
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
 
