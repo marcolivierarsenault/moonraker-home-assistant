@@ -658,11 +658,11 @@ async def test_heater_generic_number_config_fallbacks(hass, caplog):
 
     assert len(coordinator.loaded) == 1
     assert len(added_entities) == 1
-    added_by_name = {
-        entity.entity_description.name: entity for entity in added_entities
+    mixed_entity = added_entities[0]
+    assert mixed_entity.entity_description.translation_key == "named_target"
+    assert mixed_entity.entity_description.translation_placeholders == {
+        "name": "Mixed Case"
     }
-
-    mixed_entity = added_by_name["Mixed Case Target"]
     assert mixed_entity.native_value == 35.0
     assert mixed_entity.native_max_value == 85.0
     assert mixed_entity.native_min_value == 30.0

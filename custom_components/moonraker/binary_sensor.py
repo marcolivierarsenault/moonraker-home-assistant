@@ -62,11 +62,13 @@ async def async_setup_optional_binary_sensors(coordinator, entry, async_add_enti
             # Klipper hall filament width sensor: enabled, filament_detected, is_active
             # hall_filament_width_sensor may be unnamed (e.g. "hall_filament_width_sensor")
             base_key = obj.replace(" ", "_")
-            base_name = (
-                split_obj[1].replace("_", " ").title()
-                if len(split_obj) > 1
-                else "Filament Width Sensor"
-            )
+            # The unnamed sensor has a fixed, translatable name
+            if len(split_obj) > 1:
+                translation_key = "named_filament_width_active"
+                placeholders = {"name": split_obj[1].replace("_", " ").title()}
+            else:
+                translation_key = "filament_width_active"
+                placeholders = None
             sensors.append(
                 MoonrakerBinarySensorDescription(
                     key=f"{base_key}_active",
@@ -74,7 +76,8 @@ async def async_setup_optional_binary_sensors(coordinator, entry, async_add_enti
                     is_on_fn=lambda sensor: sensor.coordinator.data["status"][
                         sensor.sensor_name
                     ]["is_active"],
-                    name=f"{base_name} Active",
+                    translation_key=translation_key,
+                    translation_placeholders=placeholders,
                     subscriptions=[(obj, "is_active")],
                     icon="mdi:motion-sensor",
                 )
@@ -114,7 +117,8 @@ def create_qidi_box_drying_description(box):
     """Create the drying sensor of QIDI Box ``box`` (0-based)."""
     return MoonrakerBinarySensorDescription(
         key=f"box{box}_drying",
-        name=f"Box {box + 1} Drying",
+        translation_key="box_drying",
+        translation_placeholders={"box": str(box + 1)},
         is_on_fn=lambda sensor: qidi_box.box_is_drying(
             sensor.coordinator.data["status"], box
         ),
@@ -130,7 +134,7 @@ async def async_setup_update_binary_sensors(coordinator, entry, async_add_entiti
         key="update_available",
         sensor_name="update_available",
         is_on_fn=update_available_fn,
-        name="Update Available",
+        translation_key="update_available",
         subscriptions=[("status", "update_available")],
         icon="mdi:update",
         device_class=BinarySensorDeviceClass.UPDATE,
@@ -184,7 +188,6 @@ class MoonrakerBinarySensor(BaseMoonrakerEntity, BinarySensorEntity):
         self.is_on_fn = description.is_on_fn
         self.sensor_name = description.sensor_name
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_name = description.name
         self._attr_has_entity_name = True
         self._attr_icon = description.icon
 

@@ -1872,6 +1872,30 @@ async def test_hall_filament_width_sensor_diameter_and_raw_created(
     assert raw.state == "1234"
 
 
+async def test_named_hall_filament_width_sensor_diameter_and_raw(
+    hass, get_data, get_printer_objects_list
+):
+    """A named hall filament width sensor's sensors use its name."""
+    get_printer_objects_list["objects"].append("hall_filament_width_sensor left")
+    get_data["status"]["hall_filament_width_sensor left"] = {
+        "is_active": True,
+        "Diameter": 1.75,
+        "Raw": 1234,
+    }
+
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    diameter = hass.states.get("sensor.mainsail_left_diameter")
+    raw = hass.states.get("sensor.mainsail_left_raw")
+    assert diameter.state == "1.75"
+    assert diameter.attributes["friendly_name"] == "mainsail Left Diameter"
+    assert raw.state == "1234"
+    assert raw.attributes["friendly_name"] == "mainsail Left Raw"
+
+
 async def test_hall_filament_width_sensor_diameter_and_raw_not_created_when_missing(
     hass, get_data, get_printer_objects_list
 ):

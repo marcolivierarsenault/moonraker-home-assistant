@@ -52,5 +52,292 @@
         "title": "Configuration"
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "box_drying": {
+        "name": "Box {box} en séchage"
+      },
+      "filament_width_active": {
+        "name": "Capteur de largeur de filament actif"
+      },
+      "named_filament_width_active": {
+        "name": "{name} actif"
+      },
+      "update_available": {
+        "name": "Mise à jour disponible"
+      }
+    },
+    "button": {
+      "cancel_print": {
+        "name": "Annuler l'impression"
+      },
+      "emergency_stop": {
+        "name": "Arrêt d'urgence"
+      },
+      "firmware_restart": {
+        "name": "Redémarrer le firmware"
+      },
+      "hidden_macro": {
+        "name": "Macro {name} (masquée)"
+      },
+      "home_all_axes": {
+        "name": "Mise à l'origine de tous les axes"
+      },
+      "home_x_axis": {
+        "name": "Mise à l'origine de l'axe X"
+      },
+      "home_y_axis": {
+        "name": "Mise à l'origine de l'axe Y"
+      },
+      "home_z_axis": {
+        "name": "Mise à l'origine de l'axe Z"
+      },
+      "host_restart": {
+        "name": "Redémarrer l'hôte"
+      },
+      "host_shutdown": {
+        "name": "Éteindre l'hôte"
+      },
+      "machine_update_refresh": {
+        "name": "Vérifier les mises à jour de la machine"
+      },
+      "macro": {
+        "name": "Macro {name}"
+      },
+      "pause_print": {
+        "name": "Mettre l'impression en pause"
+      },
+      "reset_totals": {
+        "name": "Réinitialiser les totaux"
+      },
+      "restart_service": {
+        "name": "Redémarrer {service}"
+      },
+      "resume_print": {
+        "name": "Reprendre l'impression"
+      },
+      "server_restart": {
+        "name": "Redémarrer le serveur"
+      },
+      "start_print_from_queue": {
+        "name": "Lancer l'impression depuis la file d'attente"
+      },
+      "start_service": {
+        "name": "Démarrer {service}"
+      },
+      "stop_service": {
+        "name": "Arrêter {service}"
+      }
+    },
+    "camera": {
+      "thumbnail": {
+        "name": "Miniature"
+      }
+    },
+    "number": {
+      "bed_target": {
+        "name": "Température cible du plateau"
+      },
+      "fan_speed": {
+        "name": "Vitesse du ventilateur"
+      },
+      "heater_generic_target": {
+        "name": "Température cible du chauffage générique"
+      },
+      "named_fan_speed": {
+        "name": "Vitesse de {name}"
+      },
+      "named_target": {
+        "name": "Température cible de {name}"
+      },
+      "speed_factor": {
+        "name": "Facteur de vitesse"
+      }
+    },
+    "sensor": {
+      "bed_power": {
+        "name": "Puissance du plateau"
+      },
+      "bed_temperature": {
+        "name": "Température du plateau"
+      },
+      "box_filament_change": {
+        "name": "Changement de filament de la Box"
+      },
+      "box_slot_filament": {
+        "name": "Filament de l'emplacement {slot} de la Box"
+      },
+      "box_warnings": {
+        "name": "Avertissements de la Box"
+      },
+      "current_layer": {
+        "name": "Couche actuelle"
+      },
+      "display_message": {
+        "name": "Message actuel de l'écran"
+      },
+      "extruder_filament_info": {
+        "name": "Informations sur le filament E{index}"
+      },
+      "fan_rpm": {
+        "name": "Régime du ventilateur"
+      },
+      "fan_speed": {
+        "name": "Vitesse du ventilateur"
+      },
+      "filament_used": {
+        "name": "Filament utilisé"
+      },
+      "filament_width_diameter": {
+        "name": "Diamètre du capteur de largeur de filament"
+      },
+      "filament_width_raw": {
+        "name": "Valeur brute du capteur de largeur de filament"
+      },
+      "filename": {
+        "name": "Nom de fichier"
+      },
+      "heater_power": {
+        "name": "Puissance de {name}"
+      },
+      "heater_temperature": {
+        "name": "Température de {name}"
+      },
+      "idle_timeout_state": {
+        "name": "État du délai d'inactivité"
+      },
+      "longest_print": {
+        "name": "Impression la plus longue"
+      },
+      "machine_update_system": {
+        "name": "Mise à jour du système de la machine"
+      },
+      "mcu_awake": {
+        "name": "Temps actif de {name}"
+      },
+      "mcu_load": {
+        "name": "Charge de {name}"
+      },
+      "memused": {
+        "name": "Mémoire utilisée"
+      },
+      "message": {
+        "name": "Message de l'imprimante"
+      },
+      "named_fan_rpm": {
+        "name": "Régime de {name}"
+      },
+      "named_fan_speed": {
+        "name": "Vitesse de {name}"
+      },
+      "named_filament_width_diameter": {
+        "name": "Diamètre de {name}"
+      },
+      "named_filament_width_raw": {
+        "name": "Valeur brute de {name}"
+      },
+      "named_gas": {
+        "name": "Gaz de {name}"
+      },
+      "named_humidity": {
+        "name": "Humidité de {name}"
+      },
+      "named_pressure": {
+        "name": "Pression de {name}"
+      },
+      "named_temperature": {
+        "name": "Température de {name}"
+      },
+      "object_height": {
+        "name": "Hauteur de l'objet"
+      },
+      "print_duration": {
+        "name": "Durée d'impression"
+      },
+      "print_eta": {
+        "name": "Heure de fin estimée"
+      },
+      "print_exception": {
+        "name": "Erreur d'impression actuelle"
+      },
+      "print_message": {
+        "name": "Message d'impression actuel"
+      },
+      "print_projected_total_duration": {
+        "name": "Durée totale prévue de l'impression"
+      },
+      "print_speed": {
+        "name": "Vitesse d'impression"
+      },
+      "print_state": {
+        "name": "État d'impression actuel",
+        "state": {
+          "standby": "En veille",
+          "printing": "Impression en cours",
+          "paused": "En pause",
+          "complete": "Terminée",
+          "cancelled": "Annulée",
+          "error": "Erreur"
+        }
+      },
+      "print_time_left": {
+        "name": "Temps d'impression restant"
+      },
+      "progress": {
+        "name": "Avancement"
+      },
+      "queue_count": {
+        "name": "Tâches en file d'attente"
+      },
+      "queue_state": {
+        "name": "État de la file d'attente"
+      },
+      "slicer_print_duration_estimate": {
+        "name": "Durée d'impression estimée (trancheur)"
+      },
+      "slicer_print_time_left_estimate": {
+        "name": "Temps restant estimé (trancheur)"
+      },
+      "spool_id": {
+        "name": "ID de bobine"
+      },
+      "state": {
+        "name": "État de l'imprimante",
+        "state": {
+          "ready": "Prête",
+          "startup": "Démarrage",
+          "shutdown": "Arrêtée",
+          "error": "Erreur"
+        }
+      },
+      "sysload": {
+        "name": "Charge du système"
+      },
+      "toolhead_position_x": {
+        "name": "Position X de la tête d'impression"
+      },
+      "toolhead_position_y": {
+        "name": "Position Y de la tête d'impression"
+      },
+      "toolhead_position_z": {
+        "name": "Position Z de la tête d'impression"
+      },
+      "total_filament_used": {
+        "name": "Total du filament utilisé"
+      },
+      "total_jobs": {
+        "name": "Nombre total de tâches"
+      },
+      "total_layer": {
+        "name": "Nombre total de couches"
+      },
+      "total_print_time": {
+        "name": "Temps d'impression total"
+      },
+      "version": {
+        "name": "Version de {name}"
+      }
+    }
   }
 }
