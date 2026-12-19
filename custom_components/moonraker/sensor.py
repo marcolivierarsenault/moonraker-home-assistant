@@ -1268,13 +1268,14 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
         self.entity_description: MoonrakerSensorDescription = description
         self._attr_available = True
         try:
+            self._attr_extra_state_attributes = description.extra_state_fn(self)
             self._attr_native_value = description.value_fn(self)
         except (KeyError, IndexError, TypeError):
             self._attr_native_value = None
+            self._attr_extra_state_attributes = None
             self._attr_available = False
         self._attr_icon = description.icon
         self._attr_native_unit_of_measurement = description.unit
-        self._attr_extra_state_attributes = description.extra_state_fn(self)
 
     @property
     def available(self) -> bool:
@@ -1284,8 +1285,10 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        self._attr_extra_state_attributes = self.entity_description.extra_state_fn(self)
         try:
+            self._attr_extra_state_attributes = self.entity_description.extra_state_fn(
+                self
+            )
             self._attr_native_value = self.entity_description.value_fn(self)
         except (KeyError, IndexError, TypeError):
             self._attr_available = False
