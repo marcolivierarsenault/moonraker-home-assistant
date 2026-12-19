@@ -282,7 +282,7 @@ async def test_queue_remove_reports_failed_status(hass, printer):
         ),
         pytest.raises(
             HomeAssistantError,
-            match="^Could not read the queue on mainsail: no answer$",
+            match="^Could not read the queue on mainsail: connection to moonraker lost while waiting for a reply$",
         ),
     ):
         await _queue(hass, entry, "remove", "a.gcode")
@@ -299,7 +299,7 @@ async def test_queue_remove_reports_failed_status(hass, printer):
         (
             "add",
             ConnectionError(),
-            "Could not add x.gcode to the queue on mainsail: could not send",
+            "Could not add x.gcode to the queue on mainsail: connection to moonraker lost while waiting for a reply",
         ),
         (
             "remove",
@@ -504,7 +504,7 @@ async def test_list_files_recursive(hass, printer):
         ({}, False, "gcodes/missing does not exist"),
         ({"gcodes/missing": None}, False, "unexpected answer"),
         ({"gcodes/missing": {"files": "x"}}, False, "unexpected answer"),
-        ({}, True, "no answer"),
+        ({}, True, "connection to moonraker lost while waiting for a reply"),
     ],
 )
 async def test_list_files_reports_failures(hass, printer, folders, fail, message):

@@ -29,3 +29,15 @@ replace localhost with 0.0.0.0 and restart the printer
     host: 0.0.0.0
     port: 7125
     enable_debug_logging: False
+
+Connection lost during startup
+----------------------------------------------------
+
+If the websocket to Moonraker drops while Home Assistant is creating the
+printer's entities, the integration stops, logs the warning below and sets
+the printer up again by itself, with Home Assistant's usual retry delay.
+Until then the printer's entities are unavailable. No manual reload is needed.
+
+.. code-block:: text
+
+    Connection to moonraker lost during platform setup, retrying setup
