@@ -59,7 +59,7 @@ async def async_setup_temperature_target(coordinator, entry, async_add_entities)
             desc = MoonrakerNumberSensorDescription(
                 key=f"{obj}_target",
                 sensor_name=obj,
-                name="Bed Target".title(),
+                translation_key="bed_target",
                 status_key="target",
                 subscriptions=[(obj, "target")],
                 icon="mdi:radiator",
@@ -76,7 +76,8 @@ async def async_setup_temperature_target(coordinator, entry, async_add_entities)
             desc = MoonrakerNumberSensorDescription(
                 key=f"{obj}_target",
                 sensor_name=obj,
-                name=f"{obj} Target".title(),
+                translation_key="named_target",
+                translation_placeholders={"name": obj.title()},
                 status_key="target",
                 subscriptions=[(obj, "target")],
                 icon="mdi:printer-3d-nozzle-heat",
@@ -89,11 +90,6 @@ async def async_setup_temperature_target(coordinator, entry, async_add_entities)
 
         elif obj.startswith("heater_generic"):
             _, _, heater_name = obj.partition(" ")
-            display_name = (
-                heater_name.replace("_", " ").title()
-                if heater_name
-                else "Heater Generic"
-            )
 
             settings = config_settings.get(obj)
             if settings is None:
@@ -117,7 +113,15 @@ async def async_setup_temperature_target(coordinator, entry, async_add_entities)
             desc = MoonrakerNumberSensorDescription(
                 key=f"{obj.replace(' ', '_')}_target_number",
                 sensor_name=obj,
-                name=f"{display_name} Target",
+                # An unnamed heater_generic has a fixed, translatable name
+                translation_key=(
+                    "named_target" if heater_name else "heater_generic_target"
+                ),
+                translation_placeholders=(
+                    {"name": heater_name.replace("_", " ").title()}
+                    if heater_name
+                    else None
+                ),
                 status_key="target",
                 subscriptions=[(obj, "target")],
                 icon="mdi:radiator",
@@ -155,7 +159,8 @@ async def async_setup_temperature_target(coordinator, entry, async_add_entities)
             desc = MoonrakerNumberSensorDescription(
                 key=f"{object_type}_{fan_key}_target_control",
                 sensor_name=obj,
-                name=f"{display_name} Target",
+                translation_key="named_target",
+                translation_placeholders={"name": display_name},
                 status_key="target",
                 subscriptions=[(obj, "target")],
                 icon="mdi:thermometer",
@@ -228,7 +233,7 @@ async def async_setup_speed_factor(coordinator, entry, async_add_entities):
     desc = MoonrakerNumberSensorDescription(
         key="speed_factor",
         sensor_name="gcode_move",
-        name="Speed Factor",
+        translation_key="speed_factor",
         status_key="speed_factor",
         subscriptions=[("gcode_move", "speed_factor")],
         icon="mdi:speedometer",
@@ -258,7 +263,7 @@ async def async_setup_fan_speed(coordinator, entry, async_add_entities):
         desc = MoonrakerNumberSensorDescription(
             key="fan_speed",
             sensor_name="fan",
-            name="Fan Speed",
+            translation_key="fan_speed",
             status_key="speed",
             subscriptions=[("fan", "speed")],
             icon="mdi:fan",
@@ -286,7 +291,8 @@ async def async_setup_fan_speed(coordinator, entry, async_add_entities):
         desc = MoonrakerNumberSensorDescription(
             key=key,
             sensor_name=obj,
-            name=f"{display_name} Speed",
+            translation_key="named_fan_speed",
+            translation_placeholders={"name": display_name},
             status_key="speed",
             subscriptions=[(obj, "speed")],
             icon="mdi:fan",
@@ -343,7 +349,6 @@ class MoonrakerPWMOutputPin(BaseMoonrakerEntity, NumberEntity):
         self.entity_description: MoonrakerNumberSensorDescription = description
         self.sensor_name = description.sensor_name
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_name = description.name
         self._attr_has_entity_name = True
         self._attr_icon = description.icon
         self.coordinator: MoonrakerDataUpdateCoordinator = coordinator
@@ -395,7 +400,6 @@ class MoonrakerNumber(BaseMoonrakerEntity, NumberEntity):
         self.entity_description: MoonrakerNumberSensorDescription = description
         self.sensor_name = description.sensor_name
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_name = description.name
         self._attr_has_entity_name = True
         self._attr_icon = description.icon
         self._attr_native_max_value = float(description.max_value)

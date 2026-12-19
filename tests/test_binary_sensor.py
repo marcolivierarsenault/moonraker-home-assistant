@@ -286,6 +286,23 @@ async def test_hall_filament_width_sensor_active_off(
     assert state.state == "off"
 
 
+async def test_named_hall_filament_width_sensor_active(
+    hass, get_data, get_printer_objects_list
+):
+    """A named hall filament width sensor's binary sensor uses its name."""
+    get_printer_objects_list["objects"].append("hall_filament_width_sensor left")
+    get_data["status"]["hall_filament_width_sensor left"] = {"is_active": True}
+
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    state = hass.states.get("binary_sensor.mainsail_left_active")
+    assert state.state == "on"
+    assert state.attributes["friendly_name"] == "mainsail Left Active"
+
+
 async def test_runout_filament_sensor_recovers_after_missing_data(hass, get_data):
     """Sensor goes unavailable while its data is missing and recovers after."""
     config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
