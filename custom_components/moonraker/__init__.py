@@ -159,15 +159,28 @@ def _entry_port(entry: ConfigEntry) -> int:
     return _normalize_moonraker_port(entry.data.get(CONF_PORT, DEFAULT_PORT))
 
 
-async def _async_is_tcp_reachable(host: str, port: int | str | None) -> bool:
+async def _async_is_tcp_reachable(
+    hass: HomeAssistant, host: str, port: int | str | None
+) -> bool:
     """Return whether a TCP connection to the Moonraker endpoint can be opened."""
     writer: asyncio.StreamWriter | None = None
     try:
         async with asyncio.timeout(TIMEOUT):
-            _reader, writer = await asyncio.open_connection(
-                host, _normalize_moonraker_port(port)
-            )
-        return True
+            port = _normalize_moonraker_port(port)
+            addresses = [host]
+            if host.rstrip(".").lower().endswith(".local"):
+                # Use the WebSocket client's mDNS resolver when available.
+                connector = async_get_clientsession(hass, verify_ssl=False).connector
+                if resolve := getattr(connector, "async_resolve_host", None):
+                    addresses = [result["host"] for result in await resolve(host)]
+
+            for address in addresses:
+                try:
+                    _reader, writer = await asyncio.open_connection(address, port)
+                except OSError:
+                    continue
+                return True
+            return False
     except (asyncio.TimeoutError, OSError, TypeError, ValueError):
         return False
     finally:
@@ -581,7 +594,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     )
 
     try:
-        if not await _async_is_tcp_reachable(url, port):
+        if not await _async_is_tcp_reachable(hass, url, port):
             _log_unreachable(
                 entry,
                 "Cannot configure moonraker instance: %s:%s is unreachable",
@@ -1106,6 +1119,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         _LOGGER.debug(f"fetching, uuid: {myuuid}, object: {query_object}")
         if not self.moonraker.client.is_connected:
             if not await _async_is_tcp_reachable(
+                self.hass,
                 self.config_entry.data.get(CONF_URL),
                 _entry_port(self.config_entry),
             ):
@@ -1142,6 +1156,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             if _quiet_unreachable_logs(
                 self.config_entry
             ) and not await _async_is_tcp_reachable(
+                self.hass,
                 self.config_entry.data.get(CONF_URL),
                 _entry_port(self.config_entry),
             ):
@@ -1159,6 +1174,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
             await self.moonraker.start()
         except Exception as exception:
             if not await _async_is_tcp_reachable(
+                self.hass,
                 self.config_entry.data.get(CONF_URL),
                 _entry_port(self.config_entry),
             ):
@@ -1191,6 +1207,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_send_data(self, query_path: METHODS, query_obj) -> None:
         if not self.moonraker.client.is_connected:
             if not await _async_is_tcp_reachable(
+                self.hass,
                 self.config_entry.data.get(CONF_URL),
                 _entry_port(self.config_entry),
             ):

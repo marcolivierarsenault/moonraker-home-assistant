@@ -4,7 +4,7 @@ import asyncio
 import logging
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, call, patch
 
 from aiohttp import ClientConnectionResetError, ServerTimeoutError
 import pytest
@@ -191,7 +191,7 @@ def test_build_thumbnail_path_strips_dot_prefix():
     )
 
 
-async def test_tcp_reachable_success_closes_writer():
+async def test_tcp_reachable_success_closes_writer(hass):
     """A successful TCP probe returns True and closes the connection."""
     writer = MagicMock()
     writer.wait_closed = AsyncMock()
@@ -201,13 +201,56 @@ async def test_tcp_reachable_success_closes_writer():
         new_callable=AsyncMock,
         return_value=(MagicMock(), writer),
     ):
-        assert await _async_is_tcp_reachable("1.2.3.4", DEFAULT_PORT)
+        assert await _async_is_tcp_reachable(hass, "1.2.3.4", DEFAULT_PORT)
 
     writer.close.assert_called_once()
     writer.wait_closed.assert_awaited_once()
 
 
-async def test_tcp_reachable_suppresses_close_errors():
+async def test_tcp_reachable_uses_mdns(hass):
+    """Try the addresses resolved by HA even when the first one fails."""
+    resolve = AsyncMock(return_value=[{"host": "::1"}, {"host": "192.0.2.1"}])
+    writer = MagicMock()
+    writer.wait_closed = AsyncMock()
+    with (
+        patch("custom_components.moonraker.async_get_clientsession") as session,
+        patch(
+            "asyncio.open_connection", side_effect=[OSError, (None, writer)]
+        ) as connect,
+    ):
+        session.return_value.connector.async_resolve_host = resolve
+        assert await _async_is_tcp_reachable(hass, "printer.local", "7126")
+
+    resolve.assert_awaited_once_with("printer.local")
+    assert connect.await_args_list == [call("::1", 7126), call("192.0.2.1", 7126)]
+    writer.close.assert_called_once()
+
+
+async def test_tcp_mdns_resolution_failure(hass):
+    """A failed lookup marks the printer unreachable without opening a socket."""
+    with (
+        patch("custom_components.moonraker.async_get_clientsession") as session,
+        patch("asyncio.open_connection") as connect,
+    ):
+        session.return_value.connector.async_resolve_host = AsyncMock(
+            side_effect=OSError
+        )
+        assert not await _async_is_tcp_reachable(hass, "printer.local", DEFAULT_PORT)
+    connect.assert_not_awaited()
+
+
+async def test_tcp_reachable_legacy_connector(hass):
+    """Older HA connectors without a resolver retain system resolution."""
+    with (
+        patch("custom_components.moonraker.async_get_clientsession") as session,
+        patch("asyncio.open_connection", side_effect=OSError) as connect,
+    ):
+        session.return_value.connector = object()
+        assert not await _async_is_tcp_reachable(hass, "printer.local", DEFAULT_PORT)
+    connect.assert_awaited_once_with("printer.local", DEFAULT_PORT)
+
+
+async def test_tcp_reachable_suppresses_close_errors(hass):
     """Errors while closing the probe connection are ignored."""
     writer = MagicMock()
     writer.wait_closed = AsyncMock(side_effect=OSError)
@@ -217,19 +260,19 @@ async def test_tcp_reachable_suppresses_close_errors():
         new_callable=AsyncMock,
         return_value=(MagicMock(), writer),
     ):
-        assert await _async_is_tcp_reachable("1.2.3.4", DEFAULT_PORT)
+        assert await _async_is_tcp_reachable(hass, "1.2.3.4", DEFAULT_PORT)
 
     writer.close.assert_called_once()
 
 
-async def test_tcp_unreachable_returns_false():
+async def test_tcp_unreachable_returns_false(hass):
     """A refused TCP probe returns False."""
     with patch(
         "asyncio.open_connection",
         new_callable=AsyncMock,
         side_effect=OSError,
     ):
-        assert not await _async_is_tcp_reachable("1.2.3.4", DEFAULT_PORT)
+        assert not await _async_is_tcp_reachable(hass, "1.2.3.4", DEFAULT_PORT)
 
 
 async def test_gcode_detail_skips_empty_normalized_filename(hass):
@@ -548,7 +591,7 @@ async def test_setup_entry_empty_port_uses_default_for_reachability_probe(hass):
     ):
         await async_setup_entry(hass, config_entry)
 
-    is_reachable.assert_awaited_once_with("1.2.3.4", DEFAULT_PORT)
+    is_reachable.assert_awaited_once_with(hass, "1.2.3.4", DEFAULT_PORT)
 
 
 async def test_setup_entry_unreachable_logs_debug_when_option_enabled(hass, caplog):
