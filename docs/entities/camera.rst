@@ -9,6 +9,10 @@ Camera
     stream URL. This also covers the remote screen ("gui" webcam) of the Snapmaker
     U1 extended firmware. Snapshots on the printer use HTTPS when TLS is enabled
     and send the configured API key.
+  * The stock Snapmaker U1 firmware lists no webcam. Its camera picture
+    (``/server/files/camera/monitor.jpg``) is shown instead. The picture stays
+    current only while the Camera Live View switch is on; otherwise it is the
+    last picture the camera took.
 
 * Thumbnail of the current print. (Your slicer needs to generate the thumbnail image) |thum_image|
 

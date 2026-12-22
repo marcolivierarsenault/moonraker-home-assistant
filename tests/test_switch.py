@@ -1,5 +1,6 @@
 """Switch Tests."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -10,8 +11,10 @@ from homeassistant.const import (
     SERVICE_TURN_OFF,
     SERVICE_TURN_ON,
 )
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.moonraker import MoonrakerDataUpdateCoordinator
 from custom_components.moonraker.const import DOMAIN, METHODS
 from custom_components.moonraker.switch import async_setup_output_pin
 
@@ -255,3 +258,149 @@ async def test_power_device_missing_status(hass, get_power_devices):
     await hass.async_block_till_done()
 
     assert hass.states.get("switch.mainsail_printer").state == STATE_UNAVAILABLE
+
+
+def _u1_call_method(get_default_api_response, u1=True, fail_monitor=False):
+    """Answer like a Snapmaker U1, or like another printer when u1 is False."""
+
+    def _call_method(method, *args, **kwargs):
+        if method == "server.spoolman.status":
+            return {"error": "not configured"}
+        if method == "camera.start_monitor" and fail_monitor:
+            raise TimeoutError
+        if method == "camera.start_monitor":
+            return {"state": "success", "url": "/files/camera/monitor.jpg"}
+        response = {**get_default_api_response}
+        if (
+            u1
+            and method == "printer.objects.query"
+            and "print_task_config" in kwargs.get("objects", {})
+        ):
+            response["status"] = {
+                **get_default_api_response["status"],
+                "print_task_config": {"filament_color_rgba": ["FFFFFFFF"] * 4},
+            }
+        return response
+
+    return _call_method
+
+
+async def _setup(hass):
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    return config_entry
+
+
+def _monitor_calls(mock_api):
+    return [c for c in mock_api.call_args_list if c.args[0] == "camera.start_monitor"]
+
+
+async def test_camera_live_view_switch(hass, get_default_api_response):
+    """The U1 camera live view switch repeats camera.start_monitor while on."""
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response),
+    ) as mock_api:
+        await _setup(hass)
+        assert hass.states.get("switch.mainsail_camera_live_view").state == "off"
+        assert not _monitor_calls(mock_api)
+
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: "switch.mainsail_camera_live_view"},
+            blocking=True,
+        )
+        assert hass.states.get("switch.mainsail_camera_live_view").state == "on"
+        assert _monitor_calls(mock_api)[0].kwargs == {"domain": "lan", "interval": 0}
+
+        # Turning it on again does not start a second keep-alive.
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: "switch.mainsail_camera_live_view"},
+            blocking=True,
+        )
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+        await hass.async_block_till_done()
+        assert len(_monitor_calls(mock_api)) == 3
+
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_OFF,
+            {ATTR_ENTITY_ID: "switch.mainsail_camera_live_view"},
+            blocking=True,
+        )
+        assert hass.states.get("switch.mainsail_camera_live_view").state == "off"
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=200))
+        await hass.async_block_till_done()
+        assert len(_monitor_calls(mock_api)) == 3
+
+
+async def test_camera_live_view_keep_alive_failure(hass, get_default_api_response):
+    """A failed keep-alive leaves the switch on and tries again later."""
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response),
+    ):
+        config_entry = await _setup(hass)
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: "switch.mainsail_camera_live_view"},
+            blocking=True,
+        )
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response, fail_monitor=True),
+    ) as mock_api:
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+        await hass.async_block_till_done()
+        assert _monitor_calls(mock_api)
+        assert hass.states.get("switch.mainsail_camera_live_view").state == "on"
+
+        # Unloading while on stops the keep-alive.
+        assert await hass.config_entries.async_unload(config_entry.entry_id)
+        await hass.async_block_till_done()
+        calls = len(_monitor_calls(mock_api))
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=200))
+        await hass.async_block_till_done()
+        assert len(_monitor_calls(mock_api)) == calls
+
+
+async def test_camera_live_view_switch_only_on_u1(hass, get_default_api_response):
+    """Other printers get no camera live view switch."""
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response, u1=False),
+    ):
+        await _setup(hass)
+    assert hass.states.get("switch.mainsail_camera_live_view") is None
+
+
+async def test_u1_detection_queried_once(hass, get_default_api_response):
+    """The sensor, camera and switch platforms share one U1 detection query."""
+    fetch = MoonrakerDataUpdateCoordinator.async_fetch_data
+    with (
+        patch(
+            "moonraker_api.MoonrakerClient.call_method",
+            side_effect=_u1_call_method(get_default_api_response),
+        ),
+        patch.object(
+            MoonrakerDataUpdateCoordinator,
+            "async_fetch_data",
+            autospec=True,
+            side_effect=fetch,
+        ) as mock_fetch,
+    ):
+        await _setup(hass)
+    queries = [
+        c
+        for c in mock_fetch.call_args_list
+        if c.args[1] == METHODS.PRINTER_OBJECTS_QUERY
+        and list(c.args[2].get("objects", {})) == ["print_task_config"]
+    ]
+    assert len(queries) == 1
+    assert hass.states.get("switch.mainsail_camera_live_view") is not None

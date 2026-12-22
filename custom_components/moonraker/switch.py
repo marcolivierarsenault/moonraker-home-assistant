@@ -1,12 +1,20 @@
 """Switch platform for Moonraker integration."""
 
 from dataclasses import dataclass
+from datetime import timedelta
+import logging
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
-from .const import DOMAIN, METHODS
+from .const import DOMAIN, METHODS, U1_CAMERA_MONITOR_INTERVAL
 from .entity import BaseMoonrakerEntity
 from custom_components.moonraker.__init__ import MoonrakerDataUpdateCoordinator
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -24,6 +32,8 @@ async def async_setup_entry(hass, entry, async_add_devices):
 
     await async_setup_power_device(coordinator, entry, async_add_devices)
     await async_setup_output_pin(coordinator, entry, async_add_devices)
+    if await coordinator.async_is_snapmaker_u1():
+        async_add_devices([MoonrakerCameraLiveViewSwitch(coordinator, entry)])
 
 
 async def _power_device_updater(coordinator):
@@ -197,3 +207,63 @@ class MoonrakerDigitalOutputPin(MoonrakerSwitchSensor):
             {"script": f"SET_PIN PIN={self.pin} VALUE=0"},
         )
         await self.coordinator.async_refresh()
+
+
+class MoonrakerCameraLiveViewSwitch(BaseMoonrakerEntity, SwitchEntity):
+    """Keep the Snapmaker U1 camera picture live.
+
+    The stock firmware renews its camera picture only while a client repeats
+    camera.start_monitor, and stops the camera 6 minutes after the last call.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "camera_live_view"
+    _attr_icon = "mdi:cctv"
+
+    def __init__(self, coordinator, entry) -> None:
+        """Initialize the switch."""
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_camera_live_view"
+        self._cancel_keep_alive = None
+
+    @property
+    def is_on(self) -> bool:
+        """Return true while the camera is kept live."""
+        return self._cancel_keep_alive is not None
+
+    async def _async_start_monitor(self) -> None:
+        await self.coordinator.async_send_data(
+            METHODS.SNAPMAKER_CAMERA_START_MONITOR, {"domain": "lan", "interval": 0}
+        )
+
+    async def _async_keep_alive(self, _now) -> None:
+        try:
+            await self._async_start_monitor()
+        except (HomeAssistantError, UpdateFailed) as error:
+            _LOGGER.debug("Could not keep the camera live: %s", error)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        """Start the camera and keep it live."""
+        await self._async_start_monitor()
+        if self._cancel_keep_alive is None:
+            self._cancel_keep_alive = async_track_time_interval(
+                self.hass,
+                self._async_keep_alive,
+                timedelta(seconds=U1_CAMERA_MONITOR_INTERVAL),
+            )
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs) -> None:
+        """Stop keeping the camera live; the printer turns it off by itself."""
+        self._stop_keep_alive()
+        self.async_write_ha_state()
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Stop the keep-alive when the entity is removed."""
+        self._stop_keep_alive()
+        await super().async_will_remove_from_hass()
+
+    def _stop_keep_alive(self) -> None:
+        if self._cancel_keep_alive is not None:
+            self._cancel_keep_alive()
+            self._cancel_keep_alive = None
