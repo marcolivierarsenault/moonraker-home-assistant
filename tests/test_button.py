@@ -1,5 +1,7 @@
 """Button Tests."""
 
+import json
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -9,7 +11,7 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.moonraker.button import _macro_name
+from custom_components.moonraker.button import _macro_translation
 from custom_components.moonraker.const import DOMAIN, METHODS
 
 from .const import MOCK_CONFIG
@@ -265,7 +267,14 @@ async def test_home_axis_buttons(hass, button, gcode):
 )
 def test_macro_name(cmd, name):
     """Test macro button names."""
-    assert _macro_name(cmd) == name
+    english = json.loads(
+        (
+            Path(__file__).parents[1]
+            / "custom_components/moonraker/translations/en.json"
+        ).read_text()
+    )
+    key, placeholders = _macro_translation(cmd)
+    assert english["entity"]["button"][key]["name"].format(**placeholders) == name
 
 
 async def test_hidden_macro_does_not_share_entity_id(hass, get_default_api_response):

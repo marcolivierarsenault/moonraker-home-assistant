@@ -26,7 +26,7 @@ class MoonrakerButtonDescription(ButtonEntityDescription):
 BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     MoonrakerButtonDescription(
         key="emergency_stop",
-        name="Emergency Stop",
+        translation_key="emergency_stop",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_EMERGENCY_STOP
         ),
@@ -35,7 +35,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="pause_print",
-        name="Pause Print",
+        translation_key="pause_print",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_PRINT_PAUSE
         ),
@@ -44,7 +44,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="resume_print",
-        name="Resume Print",
+        translation_key="resume_print",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_PRINT_RESUME
         ),
@@ -53,7 +53,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="cancel_print",
-        name="Cancel Print",
+        translation_key="cancel_print",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_PRINT_CANCEL
         ),
@@ -62,7 +62,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="server_restart",
-        name="Server Restart",
+        translation_key="server_restart",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.SERVER_RESTART
         ),
@@ -70,7 +70,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="host_restart",
-        name="Host Restart",
+        translation_key="host_restart",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.HOST_RESTART
         ),
@@ -78,7 +78,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="firmware_restart",
-        name="Firmware Restart",
+        translation_key="firmware_restart",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_FIRMWARE_RESTART
         ),
@@ -86,7 +86,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="host_shutdown",
-        name="Host Shutdown",
+        translation_key="host_shutdown",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.HOST_SHUTDOWN
         ),
@@ -94,7 +94,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="machine_update_refresh",
-        name="Machine Update Refresh",
+        translation_key="machine_update_refresh",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.MACHINE_UPDATE_REFRESH
         ),
@@ -102,7 +102,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="reset_totals",
-        name="Reset Totals",
+        translation_key="reset_totals",
         entity_registry_enabled_default=False,
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.SERVER_HISTORY_RESET_TOTALS
@@ -111,7 +111,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="start_print_from_queue",
-        name="Start Print from Queue",
+        translation_key="start_print_from_queue",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.SERVER_JOB_QUEUE_START
         ),
@@ -119,7 +119,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="home_x_axis",
-        name="Home X Axis",
+        translation_key="home_x_axis",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_GCODE_SCRIPT, {"script": "G28 X"}
         ),
@@ -128,7 +128,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="home_y_axis",
-        name="Home Y Axis",
+        translation_key="home_y_axis",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_GCODE_SCRIPT, {"script": "G28 Y"}
         ),
@@ -137,7 +137,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="home_z_axis",
-        name="Home Z Axis",
+        translation_key="home_z_axis",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_GCODE_SCRIPT, {"script": "G28 Z"}
         ),
@@ -146,7 +146,7 @@ BUTTONS: tuple[MoonrakerButtonDescription, ...] = (
     ),
     MoonrakerButtonDescription(
         key="home_all_axes",
-        name="Home All Axes",
+        translation_key="home_all_axes",
         press_fn=lambda button: button.coordinator.async_send_data(
             METHODS.PRINTER_GCODE_SCRIPT, {"script": "G28"}
         ),
@@ -169,8 +169,8 @@ async def async_setup_basic_buttons(coordinator, entry, async_add_entities):
     async_add_entities([MoonrakerButton(coordinator, entry, desc) for desc in BUTTONS])
 
 
-def _macro_name(cmd: str) -> str:
-    """Return the button name for a G-code command.
+def _macro_translation(cmd: str) -> tuple[str, dict[str, str]]:
+    """Return the translation key and placeholders of a macro button name.
 
     Klipper hides commands that start with an underscore. Their names keep
     the leading underscores and get a "(Hidden)" suffix, so they can't take
@@ -180,8 +180,8 @@ def _macro_name(cmd: str) -> str:
     words = " ".join(part for part in cmd.lower().split("_") if part).title()
     if cmd.startswith("_"):
         prefix = "_" * (len(cmd) - len(cmd.lstrip("_")))
-        return f"Macro {prefix}{words} (Hidden)"
-    return f"Macro {words}"
+        return "hidden_macro", {"name": f"{prefix}{words}"}
+    return "macro", {"name": words}
 
 
 async def async_setup_macros(coordinator, entry, async_add_entities):
@@ -208,10 +208,12 @@ async def async_setup_macros(coordinator, entry, async_add_entities):
             coordinator.add_query_objects(macro_object, None)
             added_macro_objects = True
 
+        translation_key, translation_placeholders = _macro_translation(cmd)
         macros.append(
             MoonrakerButtonDescription(
                 key=cmd,
-                name=_macro_name(cmd),
+                translation_key=translation_key,
+                translation_placeholders=translation_placeholders,
                 press_fn=lambda button: button.coordinator.async_send_data(
                     METHODS.PRINTER_GCODE_SCRIPT, {"script": button.invoke_name}
                 ),
@@ -240,7 +242,8 @@ async def async_setup_services(coordinator, entry, async_add_entities):
         service_buttons.append(
             MoonrakerButtonDescription(
                 key=f"stop_{service.lower()}",
-                name=f"Stop {service}",
+                translation_key="stop_service",
+                translation_placeholders={"service": service},
                 press_fn=lambda button, svc=service: button.coordinator.async_send_data(
                     METHODS.MACHINE_SERVICES_STOP, {"service": svc}
                 ),
@@ -253,7 +256,8 @@ async def async_setup_services(coordinator, entry, async_add_entities):
         service_buttons.append(
             MoonrakerButtonDescription(
                 key=f"start_{service.lower()}",
-                name=f"Start {service}",
+                translation_key="start_service",
+                translation_placeholders={"service": service},
                 press_fn=lambda button, svc=service: button.coordinator.async_send_data(
                     METHODS.MACHINE_SERVICES_START, {"service": svc}
                 ),
@@ -266,7 +270,8 @@ async def async_setup_services(coordinator, entry, async_add_entities):
         service_buttons.append(
             MoonrakerButtonDescription(
                 key=f"restart_{service.lower()}",
-                name=f"Restart {service}",
+                translation_key="restart_service",
+                translation_placeholders={"service": service},
                 press_fn=lambda button, svc=service: button.coordinator.async_send_data(
                     METHODS.MACHINE_SERVICES_RESTART, {"service": svc}
                 ),
@@ -288,7 +293,6 @@ class MoonrakerButton(BaseMoonrakerEntity, ButtonEntity):
         super().__init__(coordinator, entry)
         self.coordinator = coordinator
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_name = description.name
         self._attr_has_entity_name = True
         self.entity_description = description
         self._attr_icon = description.icon

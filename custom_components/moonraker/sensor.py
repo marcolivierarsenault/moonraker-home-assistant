@@ -67,7 +67,7 @@ class MoonrakerSensorDescription(SensorEntityDescription):
 SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     MoonrakerSensorDescription(
         key="state",
-        name="Printer State",
+        translation_key="state",
         value_fn=lambda sensor: sensor.coordinator.data["printer.info"]["state"],
         device_class=SensorDeviceClass.ENUM,
         options=PRINTERSTATES.list(),
@@ -75,7 +75,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="message",
-        name="Printer Message",
+        translation_key="message",
         value_fn=lambda sensor: sensor.coordinator.data["printer.info"][
             "state_message"
         ],
@@ -83,7 +83,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="print_state",
-        name="Current Print State",
+        translation_key="print_state",
         value_fn=lambda sensor: sensor.coordinator.data["status"]["print_stats"][
             "state"
         ],
@@ -93,7 +93,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="print_message",
-        name="Current Print Message",
+        translation_key="print_message",
         value_fn=lambda sensor: sensor.coordinator.data["status"]["print_stats"][
             "message"
         ],
@@ -101,7 +101,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="idle_timeout_state",
-        name="Idle Timeout State",
+        translation_key="idle_timeout_state",
         value_fn=lambda sensor: format_idle_timeout_state(sensor.coordinator.data),
         device_class=SensorDeviceClass.ENUM,
         options=list(IDLE_TIMEOUT_STATE_OPTIONS),
@@ -109,7 +109,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="display_message",
-        name="Current Display Message",
+        translation_key="display_message",
         value_fn=lambda sensor: (
             sensor.coordinator.data["status"]["display_status"]["message"]
             if sensor.coordinator.data["status"]["display_status"]["message"]
@@ -120,7 +120,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="filename",
-        name="Filename",
+        translation_key="filename",
         value_fn=lambda sensor: sensor.empty_result_when_standby(
             sensor.coordinator.data["status"]["print_stats"]["filename"]
         ),
@@ -128,7 +128,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="print_projected_total_duration",
-        name="Print Projected Total Duration",
+        translation_key="print_projected_total_duration",
         value_fn=lambda sensor: sensor.empty_result_when_not_printing(
             _seconds_to_hours(calculate_projected_total(sensor.coordinator.data))
         ),
@@ -144,7 +144,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="print_time_left",
-        name="Print Time Left",
+        translation_key="print_time_left",
         value_fn=lambda sensor: sensor.empty_result_when_not_printing(
             _seconds_to_hours(calculate_time_left(sensor.coordinator.data))
         ),
@@ -160,7 +160,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="print_eta",
-        name="Print ETA",
+        translation_key="print_eta",
         value_fn=lambda sensor: calculate_eta(sensor.coordinator.data),
         subscriptions=[
             ("print_stats", "print_duration"),
@@ -172,7 +172,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="slicer_print_duration_estimate",
-        name="Slicer Print Duration Estimate",
+        translation_key="slicer_print_duration_estimate",
         value_fn=lambda sensor: sensor.empty_result_when_not_printing(
             max(0, sensor.coordinator.data["estimated_time"] / 3600)
         ),
@@ -184,7 +184,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="slicer_print_time_left_estimate",
-        name="Slicer Print Time Left Estimate",
+        translation_key="slicer_print_time_left_estimate",
         value_fn=lambda sensor: sensor.empty_result_when_not_printing(
             (
                 sensor.coordinator.data["estimated_time"]
@@ -202,7 +202,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="print_duration",
-        name="Print Duration",
+        translation_key="print_duration",
         value_fn=lambda sensor: sensor.empty_result_when_standby(
             sensor.coordinator.data["status"]["print_stats"]["print_duration"] / 60,
         ),
@@ -214,7 +214,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="filament_used",
-        name="Filament Used",
+        translation_key="filament_used",
         value_fn=lambda sensor: sensor.empty_result_when_standby(
             sensor.coordinator.data["status"]["print_stats"]["filament_used"] / 1000,
         ),
@@ -225,7 +225,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="progress",
-        name="Progress",
+        translation_key="progress",
         value_fn=lambda sensor: sensor.empty_result_when_not_printing(
             calculate_print_progress(sensor.coordinator.data) * 100
         ),
@@ -243,7 +243,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="print_speed",
-        name="Print Speed",
+        translation_key="print_speed",
         value_fn=lambda sensor: calculate_print_speed(sensor.coordinator.data),
         subscriptions=[("gcode_move", "speed"), ("motion_report", "live_velocity")],
         icon="mdi:speedometer",
@@ -252,7 +252,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="total_layer",
-        name="Total Layer",
+        translation_key="total_layer",
         value_fn=lambda sensor: sensor.empty_result_when_not_printing(
             calculate_total_layer(sensor.coordinator.data)
         ),
@@ -265,7 +265,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="current_layer",
-        name="Current Layer",
+        translation_key="current_layer",
         value_fn=lambda sensor: calculate_current_layer(sensor.coordinator.data),
         subscriptions=[
             ("print_stats", "info", "current_layer"),
@@ -277,7 +277,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="toolhead_position_x",
-        name="Toolhead position X",
+        translation_key="toolhead_position_x",
         value_fn=lambda sensor: sensor.coordinator.data["status"]["toolhead"][
             "position"
         ][0],
@@ -289,7 +289,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="toolhead_position_y",
-        name="Toolhead position Y",
+        translation_key="toolhead_position_y",
         value_fn=lambda sensor: sensor.coordinator.data["status"]["toolhead"][
             "position"
         ][1],
@@ -301,7 +301,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="toolhead_position_z",
-        name="Toolhead position Z",
+        translation_key="toolhead_position_z",
         value_fn=lambda sensor: sensor.coordinator.data["status"]["toolhead"][
             "position"
         ][2],
@@ -313,7 +313,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="object_height",
-        name="Object Height",
+        translation_key="object_height",
         value_fn=lambda sensor: sensor.empty_result_when_not_printing(
             sensor.coordinator.data["object_height"]
         ),
@@ -324,7 +324,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="sysload",
-        name="System Load",
+        translation_key="sysload",
         value_fn=lambda sensor: (
             sensor.coordinator.data["status"]["system_stats"]["sysload"] or 0
         ),
@@ -335,7 +335,7 @@ SENSORS: tuple[MoonrakerSensorDescription, ...] = (
     ),
     MoonrakerSensorDescription(
         key="memused",
-        name="Memory Used",
+        translation_key="memused",
         value_fn=lambda sensor: calculate_memory_used(sensor.coordinator.data) or 0.0,
         subscriptions=[("system_stats", "memavail")],
         icon="mdi:memory",
@@ -380,11 +380,22 @@ def _fan_sensor_descriptions(obj, key, name, fan_status, speed_suffix=""):
     speed_suffix is appended to the speed sensor's key and name only, so the
     RPM sensor is always <key>_rpm / <name> RPM.
     """
+    # Without a suffix the speed sensor is named after the fan itself, which
+    # is not translated
+    if not speed_suffix:
+        speed_naming = {"name": name}
+    elif obj == "fan":
+        speed_naming = {"translation_key": "fan_speed"}
+    else:
+        speed_naming = {
+            "translation_key": "named_fan_speed",
+            "translation_placeholders": {"name": name},
+        }
     descs = [
         MoonrakerSensorDescription(
             key=f"{key}_{speed_suffix.lower()}" if speed_suffix else key,
             status_key=obj,
-            name=f"{name} {speed_suffix}" if speed_suffix else name,
+            **speed_naming,
             value_fn=lambda sensor: (
                 sensor.coordinator.data["status"][sensor.status_key]["speed"] * 100
             ),
@@ -401,7 +412,8 @@ def _fan_sensor_descriptions(obj, key, name, fan_status, speed_suffix=""):
             MoonrakerSensorDescription(
                 key=f"{key}_rpm",
                 status_key=obj,
-                name=f"{name} RPM",
+                translation_key="fan_rpm" if obj == "fan" else "named_fan_rpm",
+                translation_placeholders=None if obj == "fan" else {"name": name},
                 value_fn=lambda sensor: sensor.coordinator.data["status"][
                     sensor.status_key
                 ]["rpm"],
@@ -490,8 +502,13 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
                 desc = MoonrakerSensorDescription(
                     key=f"{split_obj[0]}_{split_obj[1]}",
                     status_key=obj,
-                    name=split_obj[1].removesuffix("_temp").replace("_", " ").title()
-                    + " Temp",
+                    translation_key="named_temperature",
+                    translation_placeholders={
+                        "name": split_obj[1]
+                        .removesuffix("_temp")
+                        .replace("_", " ")
+                        .title()
+                    },
                     value_fn=lambda sensor: sensor.coordinator.data["status"][
                         sensor.status_key
                     ]["temperature"],
@@ -511,7 +528,10 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
                     desc = MoonrakerSensorDescription(
                         key=f"{split_obj[0]}_{split_obj[1]}_pressure",
                         status_key=obj,
-                        name=split_obj[1].replace("_", " ").title() + " Pressure",
+                        translation_key="named_pressure",
+                        translation_placeholders={
+                            "name": split_obj[1].replace("_", " ").title()
+                        },
                         value_fn=lambda sensor: sensor.coordinator.data["status"][
                             sensor.status_key
                         ]["pressure"],
@@ -528,7 +548,10 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
                     desc = MoonrakerSensorDescription(
                         key=f"{split_obj[0]}_{split_obj[1]}_humidity",
                         status_key=obj,
-                        name=split_obj[1].replace("_", " ").title() + " Humidity",
+                        translation_key="named_humidity",
+                        translation_placeholders={
+                            "name": split_obj[1].replace("_", " ").title()
+                        },
                         value_fn=lambda sensor: sensor.coordinator.data["status"][
                             sensor.status_key
                         ]["humidity"],
@@ -545,7 +568,10 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
                     desc = MoonrakerSensorDescription(
                         key=f"{split_obj[0]}_{split_obj[1]}_gas",
                         status_key=obj,
-                        name=split_obj[1].replace("_", " ").title() + " Gas",
+                        translation_key="named_gas",
+                        translation_placeholders={
+                            "name": split_obj[1].replace("_", " ").title()
+                        },
                         value_fn=lambda sensor: sensor.coordinator.data["status"][
                             sensor.status_key
                         ]["gas"],
@@ -575,7 +601,8 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
             desc = MoonrakerSensorDescription(
                 key=f"{key}_load",
                 status_key=obj,
-                name=f"{name} Load",
+                translation_key="mcu_load",
+                translation_placeholders={"name": name},
                 value_fn=lambda sensor: (
                     (
                         (
@@ -606,7 +633,8 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
             desc = MoonrakerSensorDescription(
                 key=f"{key}_awake",
                 status_key=obj,
-                name=f"{name} Awake",
+                translation_key="mcu_awake",
+                translation_placeholders={"name": name},
                 value_fn=lambda sensor: (
                     (
                         sensor.coordinator.data["status"][sensor.status_key][
@@ -644,18 +672,21 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
             status = probe_status.get(obj) or {}
 
             base_key = obj.replace(" ", "_")
-            base_name = (
-                split_obj[1].replace("_", " ").title()
-                if len(split_obj) > 1
-                else "Filament Width Sensor"
-            )
+            # The unnamed sensor has a fixed, translatable name
+            if len(split_obj) > 1:
+                base_translation_key = "named_filament_width"
+                placeholders = {"name": split_obj[1].replace("_", " ").title()}
+            else:
+                base_translation_key = "filament_width"
+                placeholders = None
 
             if "Diameter" in status:
                 sensors.append(
                     MoonrakerSensorDescription(
                         key=f"{base_key}_diameter",
                         status_key=obj,
-                        name=f"{base_name} Diameter",
+                        translation_key=f"{base_translation_key}_diameter",
+                        translation_placeholders=placeholders,
                         value_fn=lambda sensor: sensor.coordinator.data["status"][
                             sensor.status_key
                         ]["Diameter"],
@@ -673,7 +704,8 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
                     MoonrakerSensorDescription(
                         key=f"{base_key}_raw",
                         status_key=obj,
-                        name=f"{base_name} Raw",
+                        translation_key=f"{base_translation_key}_raw",
+                        translation_placeholders=placeholders,
                         value_fn=lambda sensor: sensor.coordinator.data["status"][
                             sensor.status_key
                         ]["Raw"],
@@ -687,7 +719,10 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
             desc = MoonrakerSensorDescription(
                 key=f"{split_obj[0]}_{split_obj[1]}_power",
                 status_key=obj,
-                name=f"{split_obj[1].replace('_', ' ')} Power".title(),
+                translation_key="heater_power",
+                translation_placeholders={
+                    "name": split_obj[1].replace("_", " ").title()
+                },
                 value_fn=lambda sensor: (
                     (
                         sensor.coordinator.data["status"][sensor.status_key]["power"]
@@ -706,7 +741,10 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
             desc = MoonrakerSensorDescription(
                 key=f"{split_obj[0]}_{split_obj[1]}_temperature",
                 status_key=obj,
-                name=f"{split_obj[1].replace('_', ' ')} Temperature".title(),
+                translation_key="heater_temperature",
+                translation_placeholders={
+                    "name": split_obj[1].replace("_", " ").title()
+                },
                 value_fn=lambda sensor: sensor.coordinator.data["status"][
                     sensor.status_key
                 ]["temperature"],
@@ -721,15 +759,19 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
         elif obj.startswith("extruder") or obj.startswith("heater_bed"):
             if obj.startswith("extruder"):
                 icon = "mdi:printer-3d-nozzle-heat"
-                base_name = obj
+                base_translation_key = "heater"
+                placeholders = {"name": obj.title()}
             else:
+                # The bed has a fixed, translatable name
                 icon = "mdi:radiator"
-                base_name = "Bed"
+                base_translation_key = "bed"
+                placeholders = None
 
             desc = MoonrakerSensorDescription(
                 key=f"{obj}_temp",
                 status_key=obj,
-                name=f"{base_name} Temperature".title(),
+                translation_key=f"{base_translation_key}_temperature",
+                translation_placeholders=placeholders,
                 value_fn=lambda sensor: sensor.coordinator.data["status"][
                     sensor.status_key
                 ]["temperature"],
@@ -745,7 +787,8 @@ async def async_setup_optional_sensors(coordinator, entry, async_add_entities):
             desc = MoonrakerSensorDescription(
                 key=f"{obj}_power",
                 status_key=obj,
-                name=f"{base_name} Power".title(),
+                translation_key=f"{base_translation_key}_power",
+                translation_placeholders=placeholders,
                 value_fn=lambda sensor: (
                     (
                         sensor.coordinator.data["status"][sensor.status_key]["power"]
@@ -787,7 +830,7 @@ async def async_setup_history_sensors(coordinator, entry, async_add_entities):
     sensors = [
         MoonrakerSensorDescription(
             key="total_jobs",
-            name="Totals jobs",
+            translation_key="total_jobs",
             value_fn=lambda sensor: sensor.coordinator.data["history"]["job_totals"][
                 "total_jobs"
             ],
@@ -799,7 +842,7 @@ async def async_setup_history_sensors(coordinator, entry, async_add_entities):
         ),
         MoonrakerSensorDescription(
             key="total_print_time",
-            name="Totals Print Time",
+            translation_key="total_print_time",
             value_fn=lambda sensor: convert_time(
                 sensor.coordinator.data["history"]["job_totals"]["total_print_time"]
             ),
@@ -808,7 +851,7 @@ async def async_setup_history_sensors(coordinator, entry, async_add_entities):
         ),
         MoonrakerSensorDescription(
             key="total_filament_used",
-            name="Totals Filament Used",
+            translation_key="total_filament_used",
             value_fn=lambda sensor: (
                 sensor.coordinator.data["history"]["job_totals"]["total_filament_used"]
                 / 1000
@@ -821,7 +864,7 @@ async def async_setup_history_sensors(coordinator, entry, async_add_entities):
         ),
         MoonrakerSensorDescription(
             key="longest_print",
-            name="Longest Print",
+            translation_key="longest_print",
             value_fn=lambda sensor: convert_time(
                 sensor.coordinator.data["history"]["job_totals"]["longest_print"]
             ),
@@ -852,13 +895,13 @@ async def async_setup_queue_sensors(coordinator, entry, async_add_entities):
     sensors = [
         MoonrakerSensorDescription(
             key="queue_state",
-            name="Queue State",
+            translation_key="queue_state",
             value_fn=lambda sensor: sensor.coordinator.data["queue"]["queue_state"],
             subscriptions=[],
         ),
         MoonrakerSensorDescription(
             key="queue_count",
-            name="Jobs in queue",
+            translation_key="queue_count",
             value_fn=lambda sensor: len(
                 sensor.coordinator.data["queue"]["queued_jobs"]
             ),
@@ -900,7 +943,7 @@ async def async_setup_spoolman_sensors(coordinator, entry, async_add_entities):
     sensors = [
         MoonrakerSensorDescription(
             key="spool_id",
-            name="Spool ID",
+            translation_key="spool_id",
             value_fn=lambda sensor: sensor.coordinator.data["spoolman"].get("spool_id"),
             subscriptions=[],
         ),
@@ -977,7 +1020,8 @@ def create_u1_filament_sensor_description(extruder_index):
 
     return MoonrakerSensorDescription(
         key=f"e{extruder_index}_filament_info",
-        name=f"E{extruder_index} Filament Info",
+        translation_key="extruder_filament_info",
+        translation_placeholders={"index": str(extruder_index)},
         value_fn=_color,
         extra_state_fn=_attributes,
         subscriptions=[
@@ -1037,7 +1081,8 @@ def create_qidi_box_slot_sensor_description(slot_index):
 
     return MoonrakerSensorDescription(
         key=f"box_slot{slot_index}_filament",
-        name=f"Box Slot {slot_index + 1} Filament",
+        translation_key="box_slot_filament",
+        translation_placeholders={"slot": str(slot_index + 1)},
         value_fn=lambda sensor: qidi_box.slot_filament(
             _qidi_box_status(sensor), slot_index
         ),
@@ -1055,7 +1100,7 @@ def create_qidi_box_slot_sensor_description(slot_index):
 QIDI_BOX_CHANGE_SENSORS = [
     MoonrakerSensorDescription(
         key="box_filament_change",
-        name="Box Filament Change",
+        translation_key="box_filament_change",
         value_fn=lambda sensor: qidi_box.change_state(
             sensor.coordinator.data["status"]
         ),
@@ -1072,7 +1117,7 @@ QIDI_BOX_CHANGE_SENSORS = [
     ),
     MoonrakerSensorDescription(
         key="box_warnings",
-        name="Box Warnings",
+        translation_key="box_warnings",
         value_fn=lambda sensor: len(
             qidi_box.box_warnings(sensor.coordinator.data["status"])
         ),
@@ -1130,7 +1175,7 @@ async def async_setup_print_exception_sensor(coordinator, entry, async_add_entit
     sensors = [
         MoonrakerSensorDescription(
             key="print_exception",
-            name="Current Print Exception",
+            translation_key="print_exception",
             value_fn=_print_exception_message,
             extra_state_fn=_print_exception_attributes,
             subscriptions=[("print_stats", "exception")],
@@ -1168,7 +1213,7 @@ async def async_setup_machine_update_sensors(coordinator, entry, async_add_entit
             sensors.append(
                 MoonrakerSensorDescription(
                     key="machine_update_system",
-                    name="Machine Update System",
+                    translation_key="machine_update_system",
                     value_fn=lambda sensor: (
                         f"{sensor.coordinator.data['machine_update']['version_info']['system']['package_count']} packages can be upgraded"
                     ),
@@ -1184,7 +1229,8 @@ async def async_setup_machine_update_sensors(coordinator, entry, async_add_entit
             sensors.append(
                 MoonrakerSensorDescription(
                     key=f"machine_update_{version_info}",
-                    name=f"Version {version_info.title()}",
+                    translation_key="version",
+                    translation_placeholders={"name": version_info.title()},
                     status_key=version_info,
                     value_fn=lambda sensor: (
                         lambda v, rv: f"{v} > {rv}" if v != rv else v
@@ -1218,18 +1264,18 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
         self.coordinator = coordinator
         self.status_key = description.status_key
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_name = description.name
         self._attr_has_entity_name = True
         self.entity_description: MoonrakerSensorDescription = description
         self._attr_available = True
         try:
+            self._attr_extra_state_attributes = description.extra_state_fn(self)
             self._attr_native_value = description.value_fn(self)
         except (KeyError, IndexError, TypeError):
             self._attr_native_value = None
+            self._attr_extra_state_attributes = None
             self._attr_available = False
         self._attr_icon = description.icon
         self._attr_native_unit_of_measurement = description.unit
-        self._attr_extra_state_attributes = description.extra_state_fn(self)
 
     @property
     def available(self) -> bool:
@@ -1239,8 +1285,10 @@ class MoonrakerSensor(BaseMoonrakerEntity, SensorEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        self._attr_extra_state_attributes = self.entity_description.extra_state_fn(self)
         try:
+            self._attr_extra_state_attributes = self.entity_description.extra_state_fn(
+                self
+            )
             self._attr_native_value = self.entity_description.value_fn(self)
         except (KeyError, IndexError, TypeError):
             self._attr_available = False
