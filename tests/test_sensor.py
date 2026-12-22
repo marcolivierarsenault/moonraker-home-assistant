@@ -1,7 +1,7 @@
 """Test moonraker sensor."""
 
 import datetime as dt
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from homeassistant.helpers import entity_registry as er
 import pytest
@@ -13,7 +13,11 @@ from pytest_homeassistant.common import (
 
 from custom_components.moonraker.const import DOMAIN, PRINTSTATES
 from custom_components.moonraker.sensor import (
+    MoonrakerSensor,
+    MoonrakerSensorDescription,
     _get_progress_value,
+    _print_exception_attributes,
+    _print_exception_message,
     calculate_current_layer,
     calculate_memory_used,
     calculate_pct_job,
@@ -1868,6 +1872,30 @@ async def test_hall_filament_width_sensor_diameter_and_raw_created(
     assert raw.state == "1234"
 
 
+async def test_named_hall_filament_width_sensor_diameter_and_raw(
+    hass, get_data, get_printer_objects_list
+):
+    """A named hall filament width sensor's sensors use its name."""
+    get_printer_objects_list["objects"].append("hall_filament_width_sensor left")
+    get_data["status"]["hall_filament_width_sensor left"] = {
+        "is_active": True,
+        "Diameter": 1.75,
+        "Raw": 1234,
+    }
+
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    diameter = hass.states.get("sensor.mainsail_left_diameter")
+    raw = hass.states.get("sensor.mainsail_left_raw")
+    assert diameter.state == "1.75"
+    assert diameter.attributes["friendly_name"] == "mainsail Left Diameter"
+    assert raw.state == "1234"
+    assert raw.attributes["friendly_name"] == "mainsail Left Raw"
+
+
 async def test_hall_filament_width_sensor_diameter_and_raw_not_created_when_missing(
     hass, get_data, get_printer_objects_list
 ):
@@ -2074,3 +2102,41 @@ async def test_print_exception_sensor_query_failure(
     assert hass.states.get("sensor.mainsail_current_print_exception") is None
     assert hass.states.get("sensor.mainsail_bed_temperature") is not None
     assert "Error while setting up moonraker platform" not in caplog.text
+
+
+async def test_print_exception_sensor_without_print_stats(
+    hass, get_default_api_response, caplog
+):
+    """While Klipper restarts, print_stats is missing and the sensor is unavailable."""
+    config_entry = await _setup_with_print_exception(
+        hass,
+        get_default_api_response,
+        {"id": 523, "message": "e0_filament runout", "level": 2},
+    )
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+
+    data = {**coordinator.data, "status": {**coordinator.data["status"]}}
+    del data["status"]["print_stats"]
+    coordinator.async_set_updated_data(data)
+    await hass.async_block_till_done()
+
+    state = hass.states.get("sensor.mainsail_current_print_exception")
+    assert state.state == "unavailable"
+    assert "Unexpected error updating listener" not in caplog.text
+
+
+def test_print_exception_sensor_created_without_print_stats():
+    """A sensor created while print_stats is missing starts unavailable."""
+    coordinator = MagicMock()
+    coordinator.data = {"status": {}}
+    description = MoonrakerSensorDescription(
+        key="print_exception",
+        name="Current Print Exception",
+        value_fn=_print_exception_message,
+        extra_state_fn=_print_exception_attributes,
+    )
+
+    sensor = MoonrakerSensor(coordinator, MagicMock(entry_id="test"), description)
+
+    assert sensor._attr_available is False
+    assert sensor.extra_state_attributes is None
