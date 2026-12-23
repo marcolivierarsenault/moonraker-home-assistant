@@ -7,6 +7,6 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/marcolivierarsenault/moonraker-home-assistant/issues",
   "loggers": ["moonraker_api"],
-  "requirements": ["moonraker-api==4.1.1"],
+  "requirements": ["moonraker-api==4.1.2"],
   "version": "1.16.0"
 }
