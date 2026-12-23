@@ -108,7 +108,7 @@ A series of switches are available by default. They are:
     - Set a digital output pin to on or off.
     - From Moonraker API (*printer.gcode.script*)
   * - Camera Live View
-    - Keep the camera picture live. The stock firmware renews the picture only while it is asked to, so while the switch is on the integration asks every 60 seconds; the printer stops the camera 6 minutes after the switch is turned off. Only available on Snapmaker U1.
+    - Keep the camera picture live. The stock firmware renews the picture only while it is asked to, so while the switch is on the integration asks every 60 seconds; the printer stops the camera 6 minutes after the switch is turned off. It keeps its state across restarts. Only available on Snapmaker U1, when a camera shows the stock camera picture.
     - From Moonraker API (*camera.start_monitor*)
 
 Default Numbers

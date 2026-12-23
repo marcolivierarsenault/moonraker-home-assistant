@@ -7,12 +7,18 @@ import pytest
 from homeassistant.components.switch.const import DOMAIN as SWITCH_DOMAIN
 from homeassistant.const import (
     ATTR_ENTITY_ID,
+    STATE_ON,
     STATE_UNAVAILABLE,
     SERVICE_TURN_OFF,
     SERVICE_TURN_ON,
 )
+from homeassistant.core import State
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    mock_restore_cache,
+)
 
 from custom_components.moonraker import MoonrakerDataUpdateCoordinator
 from custom_components.moonraker.const import DOMAIN, METHODS
@@ -260,12 +266,22 @@ async def test_power_device_missing_status(hass, get_power_devices):
     assert hass.states.get("switch.mainsail_printer").state == STATE_UNAVAILABLE
 
 
-def _u1_call_method(get_default_api_response, u1=True, fail_monitor=False):
+def _u1_call_method(
+    get_default_api_response,
+    u1=True,
+    fail_monitor=False,
+    webcams=(),
+    fail_webcams=False,
+):
     """Answer like a Snapmaker U1, or like another printer when u1 is False."""
 
     def _call_method(method, *args, **kwargs):
         if method == "server.spoolman.status":
             return {"error": "not configured"}
+        if method == "server.webcams.list" and fail_webcams:
+            raise TimeoutError
+        if method == "server.webcams.list":
+            return {"webcams": list(webcams)}
         if method == "camera.start_monitor" and fail_monitor:
             raise TimeoutError
         if method == "camera.start_monitor":
@@ -285,8 +301,10 @@ def _u1_call_method(get_default_api_response, u1=True, fail_monitor=False):
     return _call_method
 
 
-async def _setup(hass):
-    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+async def _setup(hass, options=None):
+    config_entry = MockConfigEntry(
+        domain=DOMAIN, data=MOCK_CONFIG, options=options or {}, entry_id="test"
+    )
     config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
@@ -378,6 +396,89 @@ async def test_camera_live_view_switch_only_on_u1(hass, get_default_api_response
     ):
         await _setup(hass)
     assert hass.states.get("switch.mainsail_camera_live_view") is None
+
+
+async def test_camera_live_view_switch_with_listed_webcam(
+    hass, get_default_api_response
+):
+    """A U1 whose listed webcam is not the stock camera gets no switch."""
+    webcam = {"name": "webcam", "service": "webrtc-camerastreamer"}
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(
+            get_default_api_response,
+            webcams=[{**webcam, "snapshot_url": "/webcam/snapshot.jpg"}],
+        ),
+    ):
+        await _setup(hass)
+    assert hass.states.get("switch.mainsail_camera_live_view") is None
+
+
+async def test_camera_live_view_switch_with_listed_stock_camera(
+    hass, get_default_api_response
+):
+    """A listed webcam that shows the stock camera picture keeps the switch."""
+    webcam = {
+        "name": "U1",
+        "service": "mjpegstreamer-adaptive",
+        "snapshot_url": "/server/files/camera/monitor.jpg?t=1",
+    }
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response, webcams=[webcam]),
+    ):
+        await _setup(hass)
+    assert hass.states.get("switch.mainsail_camera_live_view") is not None
+
+
+@pytest.mark.parametrize(
+    ("snapshot_url", "has_switch"),
+    [("/server/files/camera/monitor.jpg", True), ("/webcam/snapshot.jpg", False)],
+)
+async def test_camera_live_view_switch_with_configured_camera(
+    hass, get_default_api_response, snapshot_url, has_switch
+):
+    """A camera set in the options keeps the switch only if it is the stock one."""
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response),
+    ):
+        await _setup(
+            hass,
+            options={
+                "camera_stream_url": "/webcam/stream",
+                "camera_snapshot_url": snapshot_url,
+            },
+        )
+    state = hass.states.get("switch.mainsail_camera_live_view")
+    assert (state is not None) == has_switch
+
+
+async def test_camera_live_view_switch_when_webcams_fail(
+    hass, get_default_api_response
+):
+    """If the webcam list cannot be read, the stock camera is shown, with the switch."""
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response, fail_webcams=True),
+    ):
+        await _setup(hass)
+    assert hass.states.get("switch.mainsail_camera_live_view") is not None
+
+
+async def test_camera_live_view_switch_restored_on(hass, get_default_api_response):
+    """A switch that was on before a restart is on again and keeps the camera live."""
+    mock_restore_cache(hass, [State("switch.mainsail_camera_live_view", STATE_ON)])
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response),
+    ) as mock_api:
+        await _setup(hass)
+        assert hass.states.get("switch.mainsail_camera_live_view").state == STATE_ON
+        assert len(_monitor_calls(mock_api)) == 1
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+        await hass.async_block_till_done()
+        assert len(_monitor_calls(mock_api)) == 2
 
 
 async def test_u1_detection_queried_once(hass, get_default_api_response):

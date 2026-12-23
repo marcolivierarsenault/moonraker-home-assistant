@@ -986,3 +986,4 @@ async def test_u1_listed_webcam_is_kept(hass, get_default_api_response, caplog):
 
     assert "http://1.2.3.4:80/listed.jpg" in caplog.text
     assert "Snapmaker U1 camera" not in caplog.text
+    assert hass.states.get("switch.mainsail_camera_live_view") is None
