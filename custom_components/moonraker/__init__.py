@@ -9,6 +9,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+import aiohappyeyeballs
 import voluptuous as vol
 from aiohttp import ClientConnectionError
 
@@ -166,21 +167,28 @@ async def _async_is_tcp_reachable(
     writer: asyncio.StreamWriter | None = None
     try:
         async with asyncio.timeout(TIMEOUT):
-            port = _normalize_moonraker_port(port)
-            addresses = [host]
+            normalized_port = _normalize_moonraker_port(port)
             if host.rstrip(".").lower().endswith(".local"):
                 # Use the WebSocket client's mDNS resolver when available.
                 connector = async_get_clientsession(hass, verify_ssl=False).connector
                 if resolve := getattr(connector, "async_resolve_host", None):
-                    addresses = [result["host"] for result in await resolve(host)]
+                    addr_infos = [
+                        addr_info
+                        for result in await resolve(host)
+                        for addr_info in aiohappyeyeballs.addr_to_addr_infos(
+                            (result["host"], normalized_port)
+                        )
+                    ]
+                    # Race addresses like aiohttp rather than letting a silent
+                    # address consume the entire connection timeout.
+                    sock = await aiohappyeyeballs.start_connection(
+                        addr_infos, happy_eyeballs_delay=0.25
+                    )
+                    sock.close()
+                    return True
 
-            for address in addresses:
-                try:
-                    _reader, writer = await asyncio.open_connection(address, port)
-                except OSError:
-                    continue
-                return True
-            return False
+            _reader, writer = await asyncio.open_connection(host, normalized_port)
+        return True
     except (asyncio.TimeoutError, OSError, TypeError, ValueError):
         return False
     finally:

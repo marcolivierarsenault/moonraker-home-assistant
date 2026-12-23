@@ -17,7 +17,7 @@ Connection properties can be defined as follows:
     - description
   * - Host
     - None, **(required)**
-    - IP address or hostname of Moonraker
+    - IP address or hostname of Moonraker (including mDNS names such as ``printer.local``)
   * - Port
     - 7125
     - Moonraker port
