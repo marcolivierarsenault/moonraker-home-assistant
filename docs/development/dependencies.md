@@ -13,8 +13,8 @@ The `moonraker-api` version is pinned in two files, which must match:
 
 Dependabot only updates `requirements.txt`. The **Sync manifest requirement**
 workflow then writes the same version to `manifest.json` and pushes the change
-to the Dependabot pull request. When you bump `moonraker-api` by hand, update
-both files yourself.
+to the Dependabot pull request. When you bump `moonraker-api` by hand, change
+`requirements.txt` and run `python3 scripts/sync_manifest.py`.
 
 ## Running CI on the synced commit
 

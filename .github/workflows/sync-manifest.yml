@@ -29,19 +29,8 @@ jobs:
 
       - name: Update manifest.json
         id: sync
-        env:
-          MANIFEST: custom_components/moonraker/manifest.json
         run: |
-          version="$(sed -n 's/^moonraker-api==//p' requirements.txt)"
-          if ! [[ "$version" =~ ^[0-9][0-9A-Za-z.]*$ ]]; then
-            echo "::error::No valid moonraker-api pin found in requirements.txt."
-            exit 1
-          fi
-          sed -i "s/\"moonraker-api==[^\"]*\"/\"moonraker-api==${version}\"/" "$MANIFEST"
-          if ! grep -qF "\"moonraker-api==${version}\"" "$MANIFEST"; then
-            echo "::error::No moonraker-api requirement found in ${MANIFEST}."
-            exit 1
-          fi
+          version="$(python3 scripts/sync_manifest.py)"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Commit and push
