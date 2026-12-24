@@ -5,10 +5,9 @@ from datetime import timedelta
 import logging
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
-from homeassistant.const import STATE_ON
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 
 from .const import (
     CONF_OPTION_CAMERA_SNAPSHOT,
@@ -276,11 +275,16 @@ class MoonrakerCameraLiveViewSwitch(BaseMoonrakerEntity, SwitchEntity, RestoreEn
         except HomeAssistantError as error:
             _LOGGER.debug("Could not keep the camera live: %s", error)
 
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        """Save is_on: the saved state is unavailable while the printer is offline."""
+        return RestoredExtraData({"is_on": self.is_on})
+
     async def async_added_to_hass(self) -> None:
         """Turn back on if the switch was on before a restart or reload."""
         await super().async_added_to_hass()
-        last_state = await self.async_get_last_state()
-        if last_state is not None and last_state.state == STATE_ON:
+        last_data = await self.async_get_last_extra_data()
+        if last_data is not None and last_data.as_dict().get("is_on"):
             self._start_keep_alive()
             await self._async_keep_alive(None)
             self.async_write_ha_state()

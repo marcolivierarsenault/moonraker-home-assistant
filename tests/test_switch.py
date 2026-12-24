@@ -17,7 +17,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
-    mock_restore_cache,
+    mock_restore_cache_with_extra_data,
 )
 
 from custom_components.moonraker import MoonrakerDataUpdateCoordinator
@@ -466,9 +466,15 @@ async def test_camera_live_view_switch_when_webcams_fail(
     assert hass.states.get("switch.mainsail_camera_live_view") is not None
 
 
-async def test_camera_live_view_switch_restored_on(hass, get_default_api_response):
-    """A switch that was on before a restart is on again and keeps the camera live."""
-    mock_restore_cache(hass, [State("switch.mainsail_camera_live_view", STATE_ON)])
+@pytest.mark.parametrize("last_state", [STATE_ON, STATE_UNAVAILABLE])
+async def test_camera_live_view_switch_restored_on(
+    hass, get_default_api_response, last_state
+):
+    """A switch on before a restart is on again, even if the printer was offline."""
+    mock_restore_cache_with_extra_data(
+        hass,
+        [(State("switch.mainsail_camera_live_view", last_state), {"is_on": True})],
+    )
     with patch(
         "moonraker_api.MoonrakerClient.call_method",
         side_effect=_u1_call_method(get_default_api_response),
@@ -479,6 +485,26 @@ async def test_camera_live_view_switch_restored_on(hass, get_default_api_respons
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
         await hass.async_block_till_done()
         assert len(_monitor_calls(mock_api)) == 2
+
+
+async def test_camera_live_view_switch_saves_is_on(hass, get_default_api_response):
+    """The switch saves whether it is on, whatever state it shows."""
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response),
+    ):
+        await _setup(hass)
+        entity = hass.data["entity_components"]["switch"].get_entity(
+            "switch.mainsail_camera_live_view"
+        )
+        assert entity.extra_restore_state_data.as_dict() == {"is_on": False}
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: "switch.mainsail_camera_live_view"},
+            blocking=True,
+        )
+        assert entity.extra_restore_state_data.as_dict() == {"is_on": True}
 
 
 async def test_u1_detection_queried_once(hass, get_default_api_response):
