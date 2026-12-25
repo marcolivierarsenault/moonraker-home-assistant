@@ -1,0 +1,49 @@
+name: Sync manifest requirement
+
+# Copies the moonraker-api version from requirements.txt to manifest.json on
+# Dependabot pull requests; see docs/development/dependencies.md.
+
+on:
+  pull_request:
+    paths:
+      - requirements.txt
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-manifest-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    name: Sync moonraker-api version
+    if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pull request branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref }}
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Update manifest.json
+        id: sync
+        run: |
+          version="$(python3 scripts/sync_manifest.py)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push
+        env:
+          BRANCH: ${{ github.head_ref }}
+          VERSION: ${{ steps.sync.outputs.version }}
+        run: |
+          if git diff --quiet; then
+            echo "manifest.json already requires moonraker-api ${VERSION}."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The tag lets Dependabot keep rebasing the pull request.
+          git commit -am "Require moonraker-api ${VERSION} in the manifest [dependabot skip]"
+          git push origin "HEAD:refs/heads/${BRANCH}"
