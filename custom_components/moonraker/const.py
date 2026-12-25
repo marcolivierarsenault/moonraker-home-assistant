@@ -70,6 +70,14 @@ U1_FILAMENT_ATTRIBUTES = [
     "filament_edit",
     "filament_soft",
 ]
+
+# U1 Camera
+# The U1's stock camera picture, renewed only while camera.start_monitor is
+# repeated; the firmware stops the camera 6 minutes after the last call.
+U1_CAMERA_SNAPSHOT_URL = "/server/files/camera/monitor.jpg"
+# Well inside that window, so a missed call does not stop the camera and it
+# comes back soon after a printer restart.
+U1_CAMERA_MONITOR_INTERVAL = 60
 # CONNECTION DATA
 DEFAULT_PORT = 7125
 
@@ -110,6 +118,7 @@ class METHODS(Enum):
     SERVER_RESTART = "server.restart"
     SERVER_WEBCAMS_LIST = "server.webcams.list"
     SERVER_SPOOLMAN_ID = "server.spoolman.status"
+    SNAPMAKER_CAMERA_START_MONITOR = "camera.start_monitor"
 
 
 class ExtendedEnum(Enum):

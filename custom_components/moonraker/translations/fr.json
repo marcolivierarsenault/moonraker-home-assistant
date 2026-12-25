@@ -338,6 +338,11 @@
       "version": {
         "name": "Version de {name}"
       }
+    },
+    "switch": {
+      "camera_live_view": {
+        "name": "Vue en direct de la caméra"
+      }
     }
   }
 }

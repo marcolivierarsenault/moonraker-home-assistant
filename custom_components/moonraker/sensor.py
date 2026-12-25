@@ -968,30 +968,8 @@ def _u1_filament_field(sensor, field, extruder_index):
 
 async def async_setup_u1_sensors(coordinator, entry, async_add_entities):
     """U1 Extruder Filament Info sensors."""
-    try:
-        u1_print_task_query = await coordinator.async_fetch_data(
-            METHODS.PRINTER_OBJECTS_QUERY,
-            {OBJ: {U1_PRINT_TASK_CONFIG: U1_FILAMENT_ATTRIBUTES}},
-        )
-    except UpdateFailed:
-        _LOGGER.debug(
-            "`%s` query failed, don't setup U1 Filament Sensors", U1_PRINT_TASK_CONFIG
-        )
-        return
-
-    filament_colors = (
-        (u1_print_task_query.get("status") or {})
-        .get(U1_PRINT_TASK_CONFIG, {})
-        .get("filament_color_rgba")
-    )
-
-    # Klipper answers with an empty object when print_task_config is unknown,
-    # so only a U1 reports four filament colors.
-    if not isinstance(filament_colors, list) or len(filament_colors) != 4:
-        _LOGGER.debug(
-            "`%s` is not available, don't setup U1 Filament Sensors",
-            U1_PRINT_TASK_CONFIG,
-        )
+    if not await coordinator.async_is_snapmaker_u1():
+        _LOGGER.debug("Not a Snapmaker U1, don't setup U1 Filament Sensors")
         return
 
     sensors = [create_u1_filament_sensor_description(i) for i in range(4)]
