@@ -32,6 +32,7 @@ from .const import (
     PRINTSTATES,
     MAX_FALLBACK_THUMBNAILS,
     THUMBNAIL_EXTENSIONS,
+    U1_CAMERA_SNAPSHOT_URL,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -96,6 +97,27 @@ async def async_setup_entry(
                 camera_cnt += 1
     except Exception:
         _LOGGER.info("Could not add any cameras from the API list")
+
+    if camera_cnt == 0 and await coordinator.async_is_snapmaker_u1():
+        # The stock U1 firmware lists no webcam; its camera writes a snapshot file.
+        # Same name and id as the fallback below, so the entity keeps its id.
+        _LOGGER.info("No Camera in the list, using the Snapmaker U1 camera")
+        async_add_entities(
+            [
+                MoonrakerSnapshotCamera(
+                    config_entry,
+                    coordinator,
+                    {
+                        "name": "webcam",
+                        "service": "snapmaker-u1",
+                        "snapshot_url": U1_CAMERA_SNAPSHOT_URL,
+                    },
+                    0,
+                    async_get_clientsession(hass, verify_ssl=False),
+                )
+            ]
+        )
+        camera_cnt += 1
 
     if camera_cnt == 0:
         _LOGGER.info("No Camera in the list, trying hardcoded")

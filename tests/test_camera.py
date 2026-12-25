@@ -923,3 +923,67 @@ async def test_snapshot_camera_absolute_url_no_api_key(
     await camera.async_get_image(hass, "camera.mainsail_webcam")
 
     assert aioclient_mock.mock_calls[-1][3] is None
+
+
+def _u1_call_method(get_default_api_response, webcams):
+    """Answer like a stock Snapmaker U1 with the given webcam list."""
+
+    def _call_method(method, *args, **kwargs):
+        if method == "server.spoolman.status":
+            return {"error": "not configured"}
+        if method == "server.webcams.list":
+            return {"webcams": webcams}
+        response = {**get_default_api_response}
+        if method == "printer.objects.query" and "print_task_config" in kwargs.get(
+            "objects", {}
+        ):
+            response["status"] = {
+                **get_default_api_response["status"],
+                "print_task_config": {"filament_color_rgba": ["FFFFFFFF"] * 4},
+            }
+        return response
+
+    return _call_method
+
+
+async def test_u1_stock_camera(hass, get_default_api_response, caplog):
+    """A U1 with no webcam gets a snapshot camera for its stock camera picture."""
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response, []),
+    ):
+        config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+        config_entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    entry = er.async_get(hass).async_get("camera.mainsail_webcam")
+    assert entry is not None
+    assert entry.unique_id == "test_webcam_0"
+    assert (
+        "Connecting to snapmaker-u1 camera via snapshots: "
+        "http://1.2.3.4:80/server/files/camera/monitor.jpg" in caplog.text
+    )
+    assert "trying hardcoded" not in caplog.text
+
+
+async def test_u1_listed_webcam_is_kept(hass, get_default_api_response, caplog):
+    """A U1 whose webcam list is not empty keeps the listed webcam."""
+    webcam = {
+        "name": "webcam",
+        "service": "mjpegstreamer-adaptive",
+        "stream_url": "",
+        "snapshot_url": "/listed.jpg",
+    }
+    with patch(
+        "moonraker_api.MoonrakerClient.call_method",
+        side_effect=_u1_call_method(get_default_api_response, [webcam]),
+    ):
+        config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+        config_entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert "http://1.2.3.4:80/listed.jpg" in caplog.text
+    assert "Snapmaker U1 camera" not in caplog.text
+    assert hass.states.get("switch.mainsail_camera_live_view") is None

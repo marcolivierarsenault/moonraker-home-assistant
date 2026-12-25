@@ -56,6 +56,8 @@ from .const import (
     PUSH_UPDATE_INTERVAL,
     TIMEOUT,
     PRINTSTATES,
+    U1_FILAMENT_ATTRIBUTES,
+    U1_PRINT_TASK_CONFIG,
 )
 from .files import parse_file_list
 from .sensor import SENSORS
@@ -925,6 +927,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         # shared by the platforms.
         self._printer_objects_list: dict[str, Any] | None = None
         self._config_settings: dict[str, Any] | None = None
+        self._is_snapmaker_u1: bool | None = None
         self._setup_cache_lock = asyncio.Lock()
         # Moonraker system information, fetched once per entry
         self._system_info: dict[str, Any] | None = None
@@ -1309,6 +1312,32 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
                 return result
             return {}
 
+    async def async_is_snapmaker_u1(self) -> bool:
+        """Return True if the printer is a Snapmaker U1, checked once per setup."""
+        async with self._setup_cache_lock:
+            if self._is_snapmaker_u1 is not None:
+                return self._is_snapmaker_u1
+            try:
+                result = await self.async_fetch_data(
+                    METHODS.PRINTER_OBJECTS_QUERY,
+                    {OBJ: {U1_PRINT_TASK_CONFIG: U1_FILAMENT_ATTRIBUTES}},
+                )
+            except UpdateFailed:
+                # Not cached, so a later platform can query again.
+                _LOGGER.debug("`%s` query failed", U1_PRINT_TASK_CONFIG)
+                return False
+            filament_colors = (
+                (result.get("status") or {})
+                .get(U1_PRINT_TASK_CONFIG, {})
+                .get("filament_color_rgba")
+            )
+            # Klipper answers with an empty object when print_task_config is
+            # unknown, so only a U1 reports four filament colors.
+            self._is_snapmaker_u1 = (
+                isinstance(filament_colors, list) and len(filament_colors) == 4
+            )
+            return self._is_snapmaker_u1
+
     def clear_setup_cache(self) -> None:
         """Drop the printer objects and config settings once setup is done.
 
@@ -1316,6 +1345,7 @@ class MoonrakerDataUpdateCoordinator(DataUpdateCoordinator):
         """
         self._printer_objects_list = None
         self._config_settings = None
+        self._is_snapmaker_u1 = None
 
     async def async_refresh_new_data(self) -> None:
         """Fetch only the data added since the last update and merge it in.
