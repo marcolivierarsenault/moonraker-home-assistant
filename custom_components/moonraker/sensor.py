@@ -1627,9 +1627,9 @@ def calculate_total_layer(data):
 
 def convert_time(time_s):
     """Convert time in seconds to a human readable string."""
-    return (
-        f"{round(time_s // 3600)}h {round(time_s % 3600 // 60)}m {round(time_s % 60)}s"
-    )
+    minutes, seconds = divmod(round(time_s), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes}m {seconds}s"
 
 
 def calculate_memory_used(data):
