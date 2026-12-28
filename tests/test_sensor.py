@@ -892,6 +892,32 @@ async def test_no_history_data(
     assert state is None
 
 
+@pytest.mark.parametrize(
+    ("time_s", "expected"),
+    [
+        (0, "0h 0m 0s"),
+        (59.4, "0h 0m 59s"),
+        (59.7, "0h 1m 0s"),
+        (3599.7, "1h 0m 0s"),
+    ],
+)
+async def test_history_times_round_to_whole_seconds(
+    hass, get_history, time_s, expected
+):
+    """Seconds that round up to 60 carry over into minutes and hours."""
+    totals = get_history["job_totals"]
+    totals["total_print_time"] = time_s
+    totals["longest_print"] = time_s
+
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_CONFIG, entry_id="test")
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.mainsail_totals_print_time").state == expected
+    assert hass.states.get("sensor.mainsail_longest_print").state == expected
+
+
 async def test_double_sensor_data(hass, get_data, get_printer_objects_list):
     """Test."""
     get_printer_objects_list["objects"].append("heater_fan controller_fan")
